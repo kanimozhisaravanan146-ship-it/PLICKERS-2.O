@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+import cv2
 import qrcode
 
 from PIL import Image, ImageDraw, ImageFont
@@ -63,8 +64,19 @@ class QRGenerator:
         if not isinstance(student_token, str) or not student_token.strip():
             raise ValueError("Student token cannot be empty.")
 
-        qr_content = f"ROTQR:{student_token}"
+        qr_path = QR_DIR / f"student_{student_id:04d}.png"
+        if qr_path.is_file():
+            cached = cv2.imread(str(qr_path))
+            if cached is not None:
+                try:
+                    payload, _, _ = cv2.QRCodeDetector().detectAndDecode(cached)
+                except cv2.error:
+                    payload = None
+                if payload == f"ROTQR:{student_token}":
+                    with Image.open(qr_path) as existing:
+                        return existing.convert("RGB"), qr_path
 
+        qr_content = f"ROTQR:{student_token}"
         qr = qrcode.QRCode(
             version=None,
             error_correction=qrcode.constants.ERROR_CORRECT_H,
@@ -84,8 +96,6 @@ class QRGenerator:
             (QR_SIZE, QR_SIZE),
             Image.Resampling.NEAREST
         )
-
-        qr_path = QR_DIR / f"student_{student_id:04d}.png"
 
         qr_image.save(qr_path)
 
@@ -117,6 +127,7 @@ class QRGenerator:
         student_id = student["id"]
         student_name = student["student_name"]
         student_token = student["student_token"]
+        student_code = student.get("student_code")
 
         qr_image, qr_path = self.generate_qr(student_token, student_id)
 
@@ -185,6 +196,9 @@ class QRGenerator:
 
             draw_centered(student_name, 135, name_font)
 
+        if student_code:
+            draw_centered(f"STUDENT CODE: {student_code}", 175, text_font)
+
         # The red circle stays within 300 px of the QR centre for the scanner.
         marker_x = (CARD_WIDTH - ORIENTATION_MARKER_SIZE) // 2
         marker_y = QR_TOP - ORIENTATION_MARKER_SIZE - ORIENTATION_MARKER_GAP
@@ -245,6 +259,7 @@ class QRGenerator:
                 student_id = int(student["id"])
                 student_name = student.get("student_name", "")
                 student_token = student["student_token"]
+                student_code = student.get("student_code")
             except (KeyError, TypeError, ValueError):
                 raise ValueError(
                     "Each student must have an ID and QR token."
@@ -264,11 +279,16 @@ class QRGenerator:
             normalized_students.append({
                 "id": student_id,
                 "student_name": student_name,
-                "student_token": student_token
+                "student_token": student_token,
+                "student_code": student_code
             })
 
         results = []
-        manifest = {}
+        try:
+            with open(MANIFEST_PATH, "r", encoding="utf-8") as file:
+                manifest = json.load(file)
+        except (OSError, ValueError):
+            manifest = {}
 
         for number, student in enumerate(
             sorted(normalized_students, key=lambda item: item["id"]),
@@ -279,6 +299,7 @@ class QRGenerator:
             manifest[student["student_token"]] = {
                 "student_id": student["id"],
                 "student_name": student["student_name"],
+                "student_code": student.get("student_code"),
                 "system": SYSTEM_NAME
             }
 
@@ -296,7 +317,7 @@ class QRGenerator:
 
         return results
 
-    def generate_pdf(self, students):
+    def generate_pdf(self, students, pdf_path=None):
         cards = self.generate_cards(students)
         page_width = round(210 / 25.4 * PDF_DPI)
         page_height = round(297 / 25.4 * PDF_DPI)
@@ -333,15 +354,16 @@ class QRGenerator:
 
             pages.append(page)
 
-        PDF_PATH.parent.mkdir(parents=True, exist_ok=True)
+        target_path = Path(pdf_path) if pdf_path else PDF_PATH
+        target_path.parent.mkdir(parents=True, exist_ok=True)
         pages[0].save(
-            PDF_PATH,
+            target_path,
             format="PDF",
             resolution=PDF_DPI,
             save_all=True,
             append_images=pages[1:]
         )
-        return PDF_PATH
+        return target_path
 
 
 # --------------------------------------------------

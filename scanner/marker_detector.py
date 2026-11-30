@@ -110,3 +110,11 @@ class MarkerDetector:
             )
 
         return output
+
+
+def detect_red_markers(frame):
+    """Return red marker centers using the original functional interface."""
+    return [
+        marker["center"]
+        for marker in MarkerDetector().detect_markers(frame)
+    ]

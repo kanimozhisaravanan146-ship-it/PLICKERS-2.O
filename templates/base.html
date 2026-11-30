@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}PLICKERS-2.0{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar" id="appSidebar">
+        <a class="brand" href="{{ url_for('index') }}">
+            <span class="brand-mark">P</span>
+            <span><strong>PLICKERS</strong><small>Classroom suite</small></span>
+        </a>
+        <nav class="side-nav" aria-label="Main navigation">
+            <a href="{{ url_for('index') }}" class="side-link{% if request.path == '/' %} active{% endif %}">
+                <span class="nav-glyph">⌂</span> Dashboard
+            </a>
+            <a href="{{ url_for('classes_page') }}" class="side-link{% if request.path == '/classes' %} active{% endif %}">
+                <span class="nav-glyph">▦</span> Classes
+            </a>
+            <a href="{{ url_for('students_page') }}" class="side-link{% if request.path == '/students' %} active{% endif %}">
+                <span class="nav-glyph">♙</span> Students
+            </a>
+            <a href="{{ url_for('questions') }}" class="side-link{% if request.path == '/questions' %} active{% endif %}">
+                <span class="nav-glyph">☷</span> Questions
+            </a>
+            <a href="{{ url_for('tests_page') }}" class="side-link{% if request.path == '/tests' %} active{% endif %}">
+                <span class="nav-glyph">✓</span> Tests
+            </a>
+            <a href="{{ url_for('scanner_page') }}" class="side-link{% if request.path == '/scanner' %} active{% endif %}">
+                <span class="nav-glyph">◎</span> Scanner
+            </a>
+            <a href="{{ url_for('reports_page') }}" class="side-link{% if request.path == '/results' %} active{% endif %}">
+                <span class="nav-glyph">▤</span> Results &amp; Reports
+            </a>
+        </nav>
+        <div class="sidebar-foot">
+            <span class="status-dot"></span>
+            <span><strong>Local workspace</strong><small>Data stays on this device</small></span>
+        </div>
+    </aside>
+    <div class="app-main">
+        <header class="topbar">
+            <button type="button" class="menu-toggle" id="menuToggle" aria-label="Toggle navigation">☰</button>
+            <span>PLICKERS-2.0 <span class="topbar-separator">/</span> {% block page_label %}Classroom management{% endblock %}</span>
+            <span class="topbar-status"><span class="status-dot"></span> Ready</span>
+        </header>
+        <main class="app-content">
+            {% block content %}{% endblock %}
+        </main>
+        <footer class="app-footer">PLICKERS-2.0 · Classroom assessment</footer>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='app_shell.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

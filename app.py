@@ -2,6 +2,7 @@
 import os
 import logging
 import sqlite3
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -15,6 +16,7 @@ from flask import (
 )
 
 import database
+from config import OUTPUT_DIR
 
 # Existing project modules
 from scanner.camera import Camera
@@ -23,6 +25,7 @@ from qr_generator import QRGenerator
 from services import question_service
 from services import response_processor as response_processor_module
 from services import result_service as result_service_module
+from services import report_service
 
 
 # --------------------------------------------------
@@ -42,6 +45,9 @@ app.config["JSON_SORT_KEYS"] = False
 logging.basicConfig(level=logging.INFO)
 
 logger = logging.getLogger(__name__)
+
+# Apply additive schema migrations before serving requests.
+database.init_db()
 
 
 def api_error(message, status_code):
@@ -109,6 +115,26 @@ def questions():
     return render_template("questions.html")
 
 
+@app.route("/classes")
+def classes_page():
+    return render_template("classes.html")
+
+
+@app.route("/students")
+def students_page():
+    return render_template("classes.html")
+
+
+@app.route("/tests")
+def tests_page():
+    return render_template("tests.html")
+
+
+@app.route("/results")
+def reports_page():
+    return render_template("results.html")
+
+
 # --------------------------------------------------
 # SCANNER PAGE
 # --------------------------------------------------
@@ -167,6 +193,248 @@ def students_api():
         return api_error("That student code is already registered.", 409)
     except Exception as error:
         logger.exception("Student registration failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/classes", methods=["GET", "POST"])
+def classes_api():
+    if request.method == "GET":
+        try:
+            include_archived = request.args.get("include_archived") == "1"
+            return jsonify(database.get_classes(include_archived))
+        except Exception as error:
+            logger.exception("Class retrieval failed")
+            return api_error(str(error), 500)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return api_error("A JSON class object is required.", 400)
+    try:
+        class_id = database.create_class(
+            data.get("class_name"),
+            data.get("section"),
+            data.get("academic_year")
+        )
+        return jsonify({"success": True, "class": database.get_class(class_id)}), 201
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except sqlite3.IntegrityError:
+        return api_error("That class, section, and academic year already exist.", 409)
+    except Exception as error:
+        logger.exception("Class creation failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/classes/<int:class_id>", methods=["PATCH", "DELETE"])
+def class_detail_api(class_id):
+    if request.method == "DELETE":
+        try:
+            if not database.delete_class(class_id):
+                return api_error("Class not found.", 404)
+            return jsonify({"success": True})
+        except ValueError as error:
+            return api_error(str(error), 409)
+        except Exception as error:
+            logger.exception("Class deletion failed")
+            return api_error(str(error), 500)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return api_error("A JSON class object is required.", 400)
+    try:
+        updated = database.update_class(
+            class_id,
+            data.get("class_name"),
+            data.get("section"),
+            data.get("academic_year")
+        )
+        if not updated:
+            return api_error("Class not found.", 404)
+        return jsonify({"success": True, "class": database.get_class(class_id)})
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except sqlite3.IntegrityError:
+        return api_error("That class, section, and academic year already exist.", 409)
+    except Exception as error:
+        logger.exception("Class update failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/classes/<int:class_id>/archive", methods=["POST"])
+def archive_class_api(class_id):
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return api_error("A JSON archive object is required.", 400)
+    archived = data.get("archived", True)
+    if not isinstance(archived, bool):
+        return api_error("Archived must be true or false.", 400)
+    try:
+        if not database.set_class_archived(class_id, archived):
+            return api_error("Class not found.", 404)
+        return jsonify({"success": True, "class": database.get_class(class_id)})
+    except Exception as error:
+        logger.exception("Class archive update failed")
+        return api_error(str(error), 500)
+
+
+@app.route(
+    "/api/classes/<int:class_id>/students",
+    methods=["GET", "POST"]
+)
+def class_students_api(class_id):
+    classroom = database.get_class(class_id)
+    if classroom is None:
+        return api_error("Class not found.", 404)
+    if request.method == "GET":
+        search = request.args.get("search", "").strip().casefold()
+        students = database.get_students(class_id)
+        if search:
+            students = [
+                student for student in students
+                if search in student["student_name"].casefold()
+                or search in (student["student_code"] or "").casefold()
+            ]
+        return jsonify(students)
+
+    if classroom["is_archived"]:
+        return api_error("Restore this class before adding students.", 409)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return api_error("A JSON student object is required.", 400)
+    try:
+        student_id = database.add_student(
+            data.get("student_name"),
+            class_id=class_id,
+            student_code=data.get("student_code", data.get("student_token"))
+        )
+        student = next(
+            item for item in database.get_students(class_id)
+            if item["id"] == student_id
+        )
+        return jsonify({"success": True, "student": student}), 201
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except sqlite3.IntegrityError:
+        return api_error("That student code is already registered in this class.", 409)
+    except Exception as error:
+        logger.exception("Student registration in class failed")
+        return api_error(str(error), 500)
+
+
+@app.route(
+    "/api/classes/<int:class_id>/students/import",
+    methods=["POST"]
+)
+def import_class_students(class_id):
+    data = request.get_json(silent=True)
+    students = data.get("students") if isinstance(data, dict) else None
+    if not isinstance(students, list) or not students:
+        return api_error("A non-empty students list is required.", 400)
+    if len(students) > 1000:
+        return api_error("A maximum of 1,000 students can be imported.", 400)
+    try:
+        imported = database.import_students(class_id, students)
+        return jsonify({
+            "success": True,
+            "imported": imported,
+            "message": f"{imported} students imported."
+        }), 201
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except sqlite3.IntegrityError:
+        return api_error("A student code is already registered in this class.", 409)
+    except Exception as error:
+        logger.exception("Student import failed")
+        return api_error(str(error), 500)
+
+
+@app.route(
+    "/api/classes/<int:class_id>/students/<int:student_id>",
+    methods=["PATCH", "DELETE"]
+)
+def class_student_detail_api(class_id, student_id):
+    try:
+        if request.method == "DELETE":
+            if not database.remove_student_from_class(student_id, class_id):
+                return api_error("Student not found in this class.", 404)
+            return jsonify({"success": True})
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return api_error("A JSON student object is required.", 400)
+        if not database.update_student(
+            student_id,
+            class_id,
+            data.get("student_name"),
+            data.get("student_code")
+        ):
+            return api_error("Student not found in this class.", 404)
+        return jsonify({"success": True})
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except sqlite3.IntegrityError:
+        return api_error("That student code is already registered in this class.", 409)
+    except Exception as error:
+        logger.exception("Student update failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/classes/<int:class_id>/cards.pdf")
+def class_cards_pdf(class_id):
+    classroom = database.get_class(class_id)
+    if classroom is None:
+        return api_error("Class not found.", 404)
+    students = database.get_students(class_id)
+    if not students:
+        return api_error("Add at least one student before generating cards.", 404)
+    try:
+        pdf_path = (
+            Path(OUTPUT_DIR) / "cards" /
+            f"class_{class_id}_student_qr_cards.pdf"
+        )
+        generated = QRGenerator().generate_pdf(students, pdf_path=pdf_path)
+        filename = (
+            f"{classroom['class_name']}_{classroom['section']}_qr_cards.pdf"
+        ).replace(" ", "_")
+        return send_file(
+            generated,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=filename
+        )
+    except Exception as error:
+        logger.exception("Class student card PDF generation failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/dashboard")
+def dashboard_api():
+    try:
+        with database.get_connection() as connection:
+            counts = connection.execute("""
+                SELECT
+                    (SELECT COUNT(*) FROM classes WHERE is_archived = 0) AS classes,
+                    (SELECT COUNT(*) FROM students WHERE class_id IS NOT NULL) AS students,
+                    (SELECT COUNT(*) FROM questions) AS questions,
+                    (SELECT COUNT(*) FROM tests WHERE status = 'completed') AS tests
+            """).fetchone()
+        recent_tests = database.get_tests()[:5]
+        recent = []
+        for test in recent_tests:
+            result = {
+                "id": test["id"],
+                "test_name": test["test_name"],
+                "class_name": test["class_name"],
+                "section": test["section"],
+                "status": test["status"],
+                "created_at": test["created_at"]
+            }
+            if test["status"] == "completed":
+                result["summary"] = database.get_test_report(test["id"])["summary"]
+            recent.append(result)
+        return jsonify({"success": True, "counts": dict(counts), "recent_tests": recent})
+    except Exception as error:
+        logger.exception("Dashboard data retrieval failed")
         return api_error(str(error), 500)
 
 
@@ -242,6 +510,11 @@ def import_questions():
     try:
         values_list = [question_values(question) for question in questions]
         for values in values_list:
+            if any(not value.strip() for value in values[:5]):
+                raise ValueError("Question text and all four options are required.")
+            if values[5].strip().upper() not in ("A", "B", "C", "D"):
+                raise ValueError("Correct answer must be A, B, C, or D.")
+        for values in values_list:
             question_service.create_question(*values)
     except ValueError as error:
         return api_error(str(error), 400)
@@ -256,6 +529,185 @@ def import_questions():
     }), 201
 
 
+@app.route("/api/questions/<int:question_id>", methods=["PATCH", "DELETE"])
+def question_detail_api(question_id):
+    if request.method == "DELETE":
+        try:
+            if not database.delete_question(question_id):
+                return api_error("Question not found.", 404)
+            return jsonify({"success": True})
+        except ValueError as error:
+            return api_error(str(error), 409)
+        except Exception as error:
+            logger.exception("Question deletion failed")
+            return api_error(str(error), 500)
+
+    data = request.get_json(silent=True)
+    try:
+        values = question_values(data)
+        if not database.update_question(question_id, *values):
+            return api_error("Question not found.", 404)
+        return jsonify({
+            "success": True,
+            "question": question_service.get_question_by_id(question_id)
+        })
+    except ValueError as error:
+        return api_error(str(error), 400)
+    except Exception as error:
+        logger.exception("Question update failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests", methods=["GET", "POST"])
+def tests_api():
+    if request.method == "GET":
+        class_id = request.args.get("class_id")
+        if class_id is not None:
+            try:
+                class_id = int(class_id)
+            except ValueError:
+                return api_error("Class ID must be an integer.", 400)
+        try:
+            return jsonify(database.get_tests(class_id))
+        except Exception as error:
+            logger.exception("Test retrieval failed")
+            return api_error(str(error), 500)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return api_error("A JSON test object is required.", 400)
+    try:
+        class_id = int(data.get("class_id"))
+        question_ids = data.get("question_ids")
+        test_id = database.create_test(
+            class_id,
+            data.get("test_name"),
+            question_ids
+        )
+        return jsonify({
+            "success": True,
+            "test": database.get_test(test_id)
+        }), 201
+    except (TypeError, ValueError) as error:
+        return api_error(str(error) or "Class ID must be an integer.", 400)
+    except sqlite3.IntegrityError:
+        return api_error("The test could not be saved due to invalid references.", 400)
+    except Exception as error:
+        logger.exception("Test creation failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests/<int:test_id>", methods=["GET"])
+def test_detail_api(test_id):
+    try:
+        test = database.get_test(test_id)
+        if test is None:
+            return api_error("Test not found.", 404)
+        return jsonify({"success": True, "test": test})
+    except Exception as error:
+        logger.exception("Test retrieval failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests/<int:test_id>/start", methods=["POST"])
+def start_test_api(test_id):
+    global active_question_id
+    try:
+        test = database.start_test(test_id)
+        active_question_id = test["questions"][0]["id"]
+        return jsonify({"success": True, "test": test})
+    except ValueError as error:
+        return api_error(str(error), 409)
+    except sqlite3.IntegrityError:
+        return api_error("Another test is already in progress.", 409)
+    except Exception as error:
+        logger.exception("Test start failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests/<int:test_id>/next", methods=["POST"])
+def next_test_question_api(test_id):
+    global active_question_id
+    try:
+        test = database.advance_test(test_id)
+        active_question_id = test["question"]["id"]
+        return jsonify({"success": True, "test": test})
+    except ValueError as error:
+        return api_error(str(error), 409)
+    except Exception as error:
+        logger.exception("Test question advancement failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests/<int:test_id>/finish", methods=["POST"])
+def finish_test_api(test_id):
+    global active_question_id
+    try:
+        test = database.finish_test(test_id)
+        active_question_id = None
+        return jsonify({
+            "success": True,
+            "test": test,
+            "report": database.get_test_report(test_id)
+        })
+    except ValueError as error:
+        return api_error(str(error), 409)
+    except Exception as error:
+        logger.exception("Test finish failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/api/tests/<int:test_id>/results", methods=["GET"])
+def test_results_api(test_id):
+    try:
+        return jsonify({
+            "success": True,
+            "report": database.get_test_report(test_id)
+        })
+    except ValueError as error:
+        return api_error(str(error), 404)
+    except Exception as error:
+        logger.exception("Test results retrieval failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/reports/<int:test_id>.pdf")
+def download_test_pdf_report(test_id):
+    try:
+        path = report_service.generate_pdf_report(test_id)
+        return send_file(
+            path,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"plickers_test_{test_id}_report.pdf"
+        )
+    except ValueError as error:
+        return api_error(str(error), 409)
+    except Exception as error:
+        logger.exception("PDF report generation failed")
+        return api_error(str(error), 500)
+
+
+@app.route("/reports/<int:test_id>.xlsx")
+def download_test_excel_report(test_id):
+    try:
+        path = report_service.generate_excel_report(test_id)
+        return send_file(
+            path,
+            mimetype=(
+                "application/vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet"
+            ),
+            as_attachment=True,
+            download_name=f"plickers_test_{test_id}_report.xlsx"
+        )
+    except ValueError as error:
+        return api_error(str(error), 409)
+    except Exception as error:
+        logger.exception("Excel report generation failed")
+        return api_error(str(error), 500)
+
+
 # --------------------------------------------------
 # ACTIVE QUESTION API
 # --------------------------------------------------
@@ -265,9 +717,11 @@ def get_active_question():
 
     try:
         question = question_service.get_active_question()
+        active_test = database.get_active_test()
         return jsonify({
             "success": True,
-            "question": question
+            "question": question,
+            "test": active_test
         })
     except Exception as error:
         logger.exception("Active question retrieval failed")
@@ -417,6 +871,9 @@ def activate_question():
 
         return api_error("Question ID is required.", 400)
 
+    if database.get_active_test() is not None:
+        return api_error("Use Next Question to progress the active test.", 409)
+
     try:
         question_id = int(question_id)
     except (TypeError, ValueError):
@@ -446,6 +903,7 @@ def activate_question():
 def start_scanning():
 
     global scanning
+    global active_question_id
 
     if camera is None or scanner is None:
 
@@ -537,8 +995,24 @@ def process_batch():
 def get_results():
 
     question_id = request.args.get("question_id")
+    test_id = request.args.get("test_id")
 
     try:
+        if test_id:
+            try:
+                test_id = int(test_id)
+            except ValueError:
+                return api_error("Test ID must be an integer.", 400)
+            report = database.get_test_report(test_id)
+            active_test = database.get_active_test()
+            return jsonify({
+                "success": True,
+                "test": report,
+                "question": active_test.get("question")
+                if active_test and active_test["id"] == test_id else None,
+                "summary": report["summary"],
+                "students": report["students"]
+            })
         if question_id:
             try:
                 question_id = int(question_id)

@@ -33,7 +33,7 @@ LOG_FOLDER = BASE_DIR / "logs"
 
 DATABASE_DIR = BASE_DIR / "database"
 
-DATABASE_PATH = DATABASE_DIR / "plickers.db"
+DATABASE_PATH = BASE_DIR / "rotqr.db"
 
 DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
 

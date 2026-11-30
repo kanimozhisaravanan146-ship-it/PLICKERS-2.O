@@ -6,9 +6,53 @@ Detects and decodes multiple RotQR student cards
 from a single camera frame using OpenCV.
 """
 
+import json
+
 import cv2
 import numpy as np
 from typing import Optional
+
+
+def decode_student_id(qr_data):
+    """Decode a legacy raw or JSON student ID without changing RotQR scanning."""
+    if not isinstance(qr_data, str) or not qr_data.strip():
+        return None
+    value = qr_data.strip()
+    if value.startswith("ROTQR:"):
+        token = value[len("ROTQR:"):].strip()
+        return token or None
+    if value.startswith("{"):
+        try:
+            student_id = json.loads(value).get("student_id")
+        except (json.JSONDecodeError, AttributeError):
+            return None
+        decoded = str(student_id).strip() if student_id is not None else ""
+        return decoded or None
+    return value
+
+
+def detect_multiple_qr(frame):
+    """Return decoded legacy student IDs from a frame."""
+    if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
+        return []
+    detector = cv2.QRCodeDetector()
+    try:
+        success, decoded_info, _, _ = detector.detectAndDecodeMulti(frame)
+    except cv2.error:
+        success, decoded_info = False, ()
+    if success:
+        results = []
+        for value in decoded_info:
+            student_id = decode_student_id(value)
+            if student_id:
+                results.append(student_id)
+        return results
+    try:
+        value, _, _ = detector.detectAndDecode(frame)
+    except cv2.error:
+        return []
+    student_id = decode_student_id(value)
+    return [student_id] if student_id else []
 
 
 class QRDetector:

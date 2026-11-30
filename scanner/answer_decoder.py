@@ -2,14 +2,17 @@
 import math
 
 
-def decode_answer(qr_corners, marker_center):
+_MARKER_CENTER_NOT_PROVIDED = object()
+
+
+def decode_answer(qr_corners, marker_center=_MARKER_CENTER_NOT_PROVIDED):
     """
     Decode the student's answer using the red marker position
     relative to the QR code centre.
 
     Args:
-        qr_corners: Four corner points of the QR code.
-                    Example: [(x1, y1), (x2, y2), (x3, y3), (x4, y4)]
+        qr_corners: Four QR corner points, or TOP/RIGHT/BOTTOM/LEFT when
+                    marker_center is omitted.
 
         marker_center: Centre of the red marker.
                        Example: (marker_x, marker_y)
@@ -17,6 +20,20 @@ def decode_answer(qr_corners, marker_center):
     Returns:
         "A", "B", "C", "D", or None if decoding fails.
     """
+
+    if marker_center is _MARKER_CENTER_NOT_PROVIDED:
+        directions = {
+            "TOP": "A",
+            "RIGHT": "B",
+            "BOTTOM": "C",
+            "LEFT": "D"
+        }
+        if not isinstance(qr_corners, str):
+            return None
+        answer = directions.get(qr_corners.strip().upper())
+        if answer is None:
+            raise ValueError("Direction must be TOP, RIGHT, BOTTOM, or LEFT.")
+        return answer
 
     if qr_corners is None or marker_center is None:
         return None

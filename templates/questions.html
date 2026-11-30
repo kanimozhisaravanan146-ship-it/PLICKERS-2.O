@@ -1,182 +1,81 @@
-
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manage Questions | PLICKERS 2.0</title>
-
-    <!-- Flask CSS connection -->
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='style.css') }}">
-
-    <!-- Excel and CSV support -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
-            defer></script>
-
-    <!-- Flask JavaScript connection -->
-    <script src="{{ url_for('static', filename='question_import.js') }}"
-            defer></script>
-</head>
-
-<body>
-
-<header class="main-header">
-    <div class="header-content">
-        <div>
-            <h1>PLICKERS 2.0</h1>
-            <p>Question Management</p>
-        </div>
-        <div class="system-status">Question Manager</div>
-    </div>
-</header>
-
-<nav class="navigation">
-    <a href="{{ url_for('index') }}" class="nav-link">Dashboard</a>
-    <a href="{{ url_for('questions') }}" class="nav-link active">Questions</a>
-    <a href="{{ url_for('scanner_page') }}" class="nav-link">Scanner</a>
-</nav>
-
-<main class="dashboard-container">
-
-    <div class="page-heading">
-        <h2>Manage Classroom Questions</h2>
-        <p>Create questions manually or import them using a CSV or Excel file.</p>
-    </div>
-
-    <!-- Manual Question Creation -->
-    <section class="panel">
-        <h2>Create Question Manually</h2>
-
-        <form id="manualQuestionForm">
-
-            <div class="form-group">
-                <label for="questionTitle">Question</label>
-                <textarea id="questionTitle"
-                          placeholder="Enter your question"
-                          required></textarea>
-            </div>
-
+{% extends "base.html" %}
+{% block title %}Questions | PLICKERS-2.0{% endblock %}
+{% block page_label %}Question bank{% endblock %}
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <p class="eyebrow">QUESTION BANK</p>
+    <h1>Questions</h1>
+    <p>Create, organize, and reuse multiple-choice questions across class assessments.</p>
+</section>
+<section class="content-grid question-layout">
+    <article class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">QUESTION EDITOR</p><h2 id="questionFormTitle">Create a question</h2></div></div>
+        <form id="manualQuestionForm" class="stack-form">
+            <input id="questionId" type="hidden">
+            <label>Question text<textarea id="questionTitle" placeholder="Enter your question" required></textarea></label>
             <div class="options-grid">
-                <div class="form-group">
-                    <label for="optionA">Option A</label>
-                    <input type="text" id="optionA"
-                           placeholder="Enter option A" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="optionB">Option B</label>
-                    <input type="text" id="optionB"
-                           placeholder="Enter option B" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="optionC">Option C</label>
-                    <input type="text" id="optionC"
-                           placeholder="Enter option C" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="optionD">Option D</label>
-                    <input type="text" id="optionD"
-                           placeholder="Enter option D" required>
-                </div>
+                <label>Option A<input type="text" id="optionA" required></label>
+                <label>Option B<input type="text" id="optionB" required></label>
+                <label>Option C<input type="text" id="optionC" required></label>
+                <label>Option D<input type="text" id="optionD" required></label>
             </div>
-
-            <div class="form-group">
-                <label for="correctAnswer">Correct Answer</label>
-                <select id="correctAnswer" required>
-                    <option value="">Select correct answer</option>
-                    <option value="A">Option A</option>
-                    <option value="B">Option B</option>
-                    <option value="C">Option C</option>
-                    <option value="D">Option D</option>
-                </select>
-            </div>
-
-            <div class="form-actions">
-                <button type="submit">Save Question</button>
-            </div>
-
-            <div id="manualMessage" class="message"></div>
+            <label>Correct answer<select id="correctAnswer" required><option value="">Select correct option</option><option value="A">Option A</option><option value="B">Option B</option><option value="C">Option C</option><option value="D">Option D</option></select></label>
+            <div class="form-actions"><button type="submit" id="saveQuestion">Save question</button><button type="button" class="btn-secondary" id="cancelQuestionEdit" hidden>Cancel edit</button></div>
+            <div id="manualMessage" class="message" role="status"></div>
         </form>
-    </section>
-
-    <!-- CSV / Excel Import -->
-    <section class="panel">
-        <h2>Import Questions from CSV / Excel</h2>
-
-        <div class="import-info">
-            <p><strong>Supported formats:</strong> CSV and XLSX</p>
-            <p><strong>Maximum file size:</strong> 5 MB</p>
-            <p><strong>Maximum questions:</strong> 500</p>
-            <p>
-                Required columns:
-                <code>title, option_a, option_b, option_c, option_d, correct</code>
-            </p>
-        </div>
-
-        <div class="form-group">
-            <label for="questionFile">Choose CSV or Excel File</label>
-            <input type="file" id="questionFile"
-                   accept=".csv,.xlsx">
-        </div>
-
+    </article>
+    <article class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">BULK IMPORT</p><h2>Import questions</h2></div></div>
+        <div class="import-info"><p>Upload CSV or XLSX with the columns:</p><code>Question, Option A, Option B, Option C, Option D, Correct Answer</code></div>
+        <label class="file-picker">Choose a CSV or Excel file<input type="file" id="questionFile" accept=".csv,.xlsx"></label>
         <div class="form-actions">
-            <button type="button" id="previewButton" class="btn-secondary">
-                Preview Questions
-            </button>
-
-            <button type="button" id="importButton"
-                    class="btn-success" disabled>
-                Import Questions
-            </button>
+            <button type="button" id="questionTemplate" class="btn-secondary">Download template</button>
+            <button type="button" id="previewButton" class="btn-secondary">Preview questions</button>
+            <button type="button" id="importButton" class="btn-success" disabled>Confirm import</button>
         </div>
-
-        <div id="importMessage" class="message"></div>
-
-        <div class="preview-section" id="previewTable">
-            <h3>Import Preview</h3>
-            <p id="previewCount">No questions loaded.</p>
-
-            <div class="table-wrapper">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Question</th>
-                            <th>Option A</th>
-                            <th>Option B</th>
-                            <th>Option C</th>
-                            <th>Option D</th>
-                            <th>Correct Answer</th>
-                        </tr>
-                    </thead>
-                    <tbody id="previewQuestionTable">
-                        <tr>
-                            <td colspan="6">Choose a file to preview questions.</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+        <div id="importMessage" class="message" role="status"></div>
+        <div class="preview-section">
+            <h3>Import preview <span id="previewCount" class="text-muted">0 questions</span></h3>
+            <div class="table-wrapper"><table><thead><tr><th>Question</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Correct</th></tr></thead><tbody id="previewQuestionTable"><tr><td colspan="6">Choose a file to preview.</td></tr></tbody></table></div>
         </div>
-    </section>
-
-</main>
-
-<footer>
-    <p>PLICKERS 2.0 | RotQR Classroom Response System</p>
-</footer>
-
-<!-- Manual question form submission -->
+    </article>
+</section>
+<section class="panel">
+    <div class="panel-heading"><div><p class="eyebrow">REUSABLE LIBRARY</p><h2>Question bank</h2></div><span id="questionCount" class="count-pill">0 questions</span></div>
+    <div class="table-wrapper"><table><thead><tr><th>Question</th><th>Options</th><th>Correct answer</th><th>Usage</th><th>Actions</th></tr></thead><tbody id="questionBankTable"><tr><td colspan="5">Loading questions…</td></tr></tbody></table></div>
+</section>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
     const form = document.getElementById("manualQuestionForm");
     const message = document.getElementById("manualMessage");
-
+    const fields = ["questionTitle", "optionA", "optionB", "optionC", "optionD", "correctAnswer"];
+    const cancel = document.getElementById("cancelQuestionEdit");
+    function clearEdit() {
+        form.reset();
+        document.getElementById("questionId").value = "";
+        document.getElementById("questionFormTitle").textContent = "Create a question";
+        document.getElementById("saveQuestion").textContent = "Save question";
+        cancel.hidden = true;
+    }
+    window.beginQuestionEdit = function (question) {
+        document.getElementById("questionId").value = question.id;
+        fields.forEach((id, index) => {
+            document.getElementById(id).value = [
+                question.question_text, question.option_a, question.option_b,
+                question.option_c, question.option_d, question.correct_answer
+            ][index];
+        });
+        document.getElementById("questionFormTitle").textContent = "Edit question";
+        document.getElementById("saveQuestion").textContent = "Save changes";
+        cancel.hidden = false;
+        form.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    cancel.addEventListener("click", clearEdit);
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
-
         const question = {
             question_text: document.getElementById("questionTitle").value.trim(),
             option_a: document.getElementById("optionA").value.trim(),
@@ -185,26 +84,19 @@ document.addEventListener("DOMContentLoaded", function () {
             option_d: document.getElementById("optionD").value.trim(),
             correct_answer: document.getElementById("correctAnswer").value
         };
-
+        const questionId = document.getElementById("questionId").value;
         try {
-            const response = await fetch("/api/questions", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
+            const response = await fetch(questionId ? `/api/questions/${questionId}` : "/api/questions", {
+                method: questionId ? "PATCH" : "POST",
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(question)
             });
-
             const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.error || "Unable to save question.");
-            }
-
-            message.textContent = data.message || "Question saved successfully!";
+            if (!response.ok) throw new Error(data.error || "Unable to save question.");
+            message.textContent = questionId ? "Question updated." : "Question saved.";
             message.className = "message success";
-            form.reset();
-
+            clearEdit();
+            if (window.refreshQuestionBank) await window.refreshQuestionBank();
         } catch (error) {
             message.textContent = error.message;
             message.className = "message error";
@@ -212,6 +104,8 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 });
 </script>
-
-</body>
-</html>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='question_bank.js') }}" defer></script>
+<script src="{{ url_for('static', filename='question_import.js') }}" defer></script>
+{% endblock %}

@@ -38,6 +38,7 @@
 
     const importMessage = document.getElementById("importMessage");
 
+    const templateButton = document.getElementById("questionTemplate");
 
     // Stop if this script is loaded on a page without the import form.
     if (
@@ -84,8 +85,7 @@
     function showMessage(message, type = "success") {
 
         importMessage.textContent = message;
-
-        importMessage.className = `message ${type}`;
+        importMessage.className = message ? `message ${type}` : "message";
 
     }
 
@@ -144,13 +144,17 @@
     // ==========================================
 
     function normalizeHeader(header) {
-
-        return String(header ?? "")
+        const normalized = String(header ?? "")
             .replace(/^\uFEFF/, "")
             .trim()
             .toLowerCase()
             .replace(/[\s-]+/g, "_");
-
+        return {
+            question: "title",
+            question_text: "title",
+            correct_answer: "correct",
+            correct_option: "correct"
+        }[normalized] || normalized;
     }
 
 
@@ -674,6 +678,21 @@
         showMessage("");
 
     });
+
+    if (templateButton) {
+        templateButton.addEventListener("click", () => {
+            const csv = [
+                "Question,Option A,Option B,Option C,Option D,Correct Answer",
+                '"Capital of India?","Chennai","Delhi","Mumbai","Kolkata","B"'
+            ].join("\r\n");
+            const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "plickers_question_template.csv";
+            link.click();
+            URL.revokeObjectURL(url);
+        });
+    }
 
 
     // ==========================================

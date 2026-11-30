@@ -68,7 +68,7 @@ Assessment results can be retrieved and displayed.
 | Image Processing | NumPy |
 | Frontend | HTML, CSS, JavaScript |
 | Testing | Pytest |
-| Database | SQLite (if configured) |
+| Database | SQLite (`rotqr.db`) |
 
 ## 6. Project Structure
 
@@ -87,25 +87,40 @@ PLICKERS-2.0/
 ├── services/
 │   ├── __init__.py
 │   ├── question_service.py
+│   ├── report_service.py
 │   ├── response_processor.py
 │   └── result_service.py
 │
 ├── static/
+│   ├── app_shell.js
+│   ├── class_management.js
+│   ├── dashboard_home.js
 │   ├── dashboard.js
+│   ├── question_bank.js
 │   ├── question_import.js
+│   ├── reports.js
 │   ├── scanner.js
+│   ├── test_workflow.js
 │   └── style.css
 │
 ├── templates/
+│   ├── base.html
+│   ├── classes.html
 │   ├── index.html
 │   ├── questions.html
-│   └── scanner.html
+│   ├── results.html
+│   ├── scanner.html
+│   └── tests.html
 │
 ├── tests/
 │   ├── test_answer_decoder.py
+│   ├── test_api_routes.py
+│   ├── test_classroom_workflow.py
 │   ├── test_marker_detector.py
+│   ├── test_qr_generator.py
 │   ├── test_qr_detector.py
-│   └── test_question_import.py
+│   ├── test_question_import.py
+│   └── test_response_processor.py
 │
 ├── app.py
 ├── config.py
@@ -184,7 +199,82 @@ PLICKERS-2.0 aims to provide a faster classroom assessment workflow by identifyi
 
 The system is designed to support a dynamic number of students without restricting the classroom to a fixed student count.
 
-## 10. Future Enhancements
+## 10. Classroom Management and Assessment Workflow
+
+The current Flask app also includes a local, single-teacher workflow for:
+
+- Managing classes and sections, with archive/restore.
+- Adding, editing, searching, and importing class rosters from CSV/XLSX.
+- Generating class-scoped A4 QR-card PDFs using the existing `ROTQR:` payload
+  and red orientation marker. Existing QR image files are reused.
+- Managing and importing multiple-choice questions.
+- Assigning an ordered question set to a class test.
+- Starting, reviewing, and manually advancing one active question at a time.
+- Keeping responses unique per student, question, and test.
+- Reviewing completed results and downloading PDF and Excel reports.
+
+The app does not currently have user accounts; each local application
+installation is treated as one teacher's workspace.
+
+### Database migration
+
+The SQLite module uses the project-root `rotqr.db` file. Back it up before the
+first start after upgrading:
+
+```powershell
+Copy-Item rotqr.db rotqr.db.backup
+```
+
+Initialize or apply the additive schema migration:
+
+```powershell
+.\.venv\Scripts\python.exe database.py
+```
+
+The migration adds class and test tables, class/student associations, test
+roster snapshots, and test-scoped responses. Existing students, questions,
+responses, and QR tokens are preserved. If the old database has students but
+no classes, they are placed in a `Legacy Class` roster so their records remain
+available. Existing global question and response routes remain supported.
+
+Generated QR cards are written under `output\cards`; report files are written
+under `output\reports`.
+
+### Run the complete workflow
+
+1. Install dependencies and initialize the database:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe database.py
+   ```
+2. Start the server:
+
+   ```powershell
+   .\.venv\Scripts\python.exe app.py
+   ```
+3. Open `http://127.0.0.1:5000`.
+4. Create a class, then add students manually or preview and confirm a roster
+   import using the downloadable CSV template.
+5. Download that class's student QR-card PDF. These cards keep the existing
+   scanner payload and marker format.
+6. Create or import questions. Imports require question text, all four
+   options, and a correct-answer column.
+7. Open **Tests**, choose a class, select questions in order, and save the test.
+8. Start the test, then open **Scanner** and allow camera access. Scan cards
+   for the active question; responses from students outside the test roster
+   are rejected.
+9. Review the current question results, manually choose **Next question**,
+   and repeat. Finish the test to lock the session.
+10. Open **Results & Reports** and download the completed test as PDF or XLSX.
+
+Run the integration tests for class, test, QR, and export behavior with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests\test_classroom_workflow.py -v
+```
+
+## 11. Future Enhancements
 
 - Improve multi-card detection accuracy.
 - Optimize scanning speed.

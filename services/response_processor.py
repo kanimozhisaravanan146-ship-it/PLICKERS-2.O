@@ -70,13 +70,38 @@ def process_response(student_token, answer):
             "message": "There is no active question."
         }
 
+    active_test = database.get_active_test()
+    test_id = None
+    if active_test is not None:
+        test_question = active_test.get("question")
+        if not test_question or test_question["id"] != question["id"]:
+            return {
+                "success": False,
+                "status": "no_active_question",
+                "message": "The active question does not belong to the running test."
+            }
+        if not database.is_test_student(active_test["id"], student_id):
+            return {
+                "success": False,
+                "status": "wrong_class",
+                "message": "Student is not in the active test's roster."
+            }
+        test_id = active_test["id"]
+
     question_id = question["id"]
 
     # 5. Prevent duplicate response
-    previous_response = database.get_student_response(
-        student_id,
-        question_id
-    )
+    if test_id is None:
+        previous_response = database.get_student_response(
+            student_id,
+            question_id
+        )
+    else:
+        previous_response = database.get_student_response(
+            student_id,
+            question_id,
+            test_id
+        )
 
     if previous_response is not None:
         return {
@@ -89,11 +114,19 @@ def process_response(student_token, answer):
         }
 
     # 6. Save response and calculate correctness
-    saved = database.save_response(
-        student_id,
-        question_id,
-        answer
-    )
+    if test_id is None:
+        saved = database.save_response(
+            student_id,
+            question_id,
+            answer
+        )
+    else:
+        saved = database.save_response(
+            student_id,
+            question_id,
+            answer,
+            test_id=test_id
+        )
 
     if not saved:
         # Another scan may have saved the answer at the same time.
@@ -107,10 +140,17 @@ def process_response(student_token, answer):
         }
 
     # 7. Retrieve the saved response
-    response = database.get_student_response(
-        student_id,
-        question_id
-    )
+    if test_id is None:
+        response = database.get_student_response(
+            student_id,
+            question_id
+        )
+    else:
+        response = database.get_student_response(
+            student_id,
+            question_id,
+            test_id
+        )
 
     return {
         "success": True,
