@@ -85,6 +85,7 @@ def get_student_wise_results(question_id):
         if response is None:
             student_results.append({
                 "student_id": student["id"],
+                "student_token": student["student_token"],
                 "student_name": student["student_name"],
                 "answer": None,
                 "status": "unanswered",
@@ -94,6 +95,7 @@ def get_student_wise_results(question_id):
         else:
             student_results.append({
                 "student_id": student["id"],
+                "student_token": student["student_token"],
                 "student_name": student["student_name"],
                 "answer": response["answer"],
                 "status": "answered",

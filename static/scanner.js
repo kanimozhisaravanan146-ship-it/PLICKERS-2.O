@@ -40,7 +40,7 @@ async function api(url, options = {}) {
     const data = await response.json();
 
     if (!response.ok) {
-        throw new Error(data.error || "Server request failed.");
+        throw new Error(data.error || data.message || "Server request failed.");
     }
 
     return data;
@@ -224,10 +224,10 @@ async function scanFrame() {
 
 function processScanResult(result) {
 
-    const student = result.student_code || "Unknown student";
+    const student = result.student_name || "Unknown student";
     const answer = result.answer || "-";
 
-    if (result.status === "counted") {
+    if (result.status === "recorded") {
 
         const correctness = result.is_correct
             ? "CORRECT"
@@ -243,19 +243,22 @@ function processScanResult(result) {
             `${student} already counted for this question.`
         );
 
-    } else if (result.status === "unknown") {
+    } else if (result.status === "unknown_student") {
 
         addLog(
             "Unknown student QR detected."
         );
 
-    } else if (result.status === "invalid") {
+    } else if (
+        result.status === "invalid_qr" ||
+        result.status === "invalid_answer"
+    ) {
 
         addLog(
             "Invalid QR or orientation."
         );
 
-    } else if (result.status === "no_question") {
+    } else if (result.status === "no_active_question") {
 
         statusText.textContent =
             "No active question.";
@@ -308,7 +311,7 @@ async function updateActiveQuestion() {
         if (data.question) {
 
             activeQuestion.textContent =
-                `Active Q${data.question.id}: ${data.question.title}`;
+                `Active Q${data.question.id}: ${data.question.question_text}`;
 
         } else {
 

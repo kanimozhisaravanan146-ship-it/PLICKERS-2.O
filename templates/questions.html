@@ -35,7 +35,7 @@
 <nav class="navigation">
     <a href="{{ url_for('index') }}" class="nav-link">Dashboard</a>
     <a href="{{ url_for('questions') }}" class="nav-link active">Questions</a>
-    <a href="{{ url_for('scanner') }}" class="nav-link">Scanner</a>
+    <a href="{{ url_for('scanner_page') }}" class="nav-link">Scanner</a>
 </nav>
 
 <main class="dashboard-container">
@@ -178,12 +178,12 @@ document.addEventListener("DOMContentLoaded", function () {
         event.preventDefault();
 
         const question = {
-            title: document.getElementById("questionTitle").value.trim(),
+            question_text: document.getElementById("questionTitle").value.trim(),
             option_a: document.getElementById("optionA").value.trim(),
             option_b: document.getElementById("optionB").value.trim(),
             option_c: document.getElementById("optionC").value.trim(),
             option_d: document.getElementById("optionD").value.trim(),
-            correct: document.getElementById("correctAnswer").value
+            correct_answer: document.getElementById("correctAnswer").value
         };
 
         try {

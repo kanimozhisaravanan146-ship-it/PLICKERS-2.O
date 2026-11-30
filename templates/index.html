@@ -30,7 +30,7 @@
 <nav class="navigation">
     <a href="{{ url_for('index') }}" class="nav-link active">Dashboard</a>
     <a href="{{ url_for('questions') }}" class="nav-link">Questions</a>
-    <a href="{{ url_for('scanner') }}" class="nav-link">Scanner</a>
+    <a href="{{ url_for('scanner_page') }}" class="nav-link">Scanner</a>
 </nav>
 
 <main class="dashboard-container">
@@ -60,7 +60,7 @@
 
         <div class="form-actions">
             <a href="{{ url_for('cards_pdf') }}" class="button-link">
-                Download QR Cards
+                Download Student QR Cards (PDF)
             </a>
         </div>
 
@@ -130,13 +130,16 @@
             Scan multiple RotQR student cards to collect classroom answers.
         </p>
 
-        <a href="{{ url_for('scanner') }}" class="button-link">
+        <a href="{{ url_for('scanner_page') }}" class="button-link">
             Open Scanner
         </a>
     </section>
 
     <section class="panel">
         <h2>Live Classroom Results</h2>
+        <p id="resultsQuestion" class="section-description">
+            No active question. Activate a question to begin.
+        </p>
 
         <div class="stats-grid">
             <div class="stat-card">

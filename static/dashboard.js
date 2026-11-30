@@ -59,6 +59,8 @@ function showMessage(elementId, message, type = "success") {
     element.className = `message ${type}`;
 }
 
+let activeQuestionId = null;
+
 
 // ======================================
 // STUDENT MANAGEMENT
@@ -83,8 +85,8 @@ async function loadStudents() {
 
         table.innerHTML = students.map(student => `
             <tr>
-                <td>${escapeHtml(student.student_code)}</td>
-                <td>${escapeHtml(student.name)}</td>
+                <td>${escapeHtml(student.student_token)}</td>
+                <td>${escapeHtml(student.student_name)}</td>
             </tr>
         `).join("");
 
@@ -123,8 +125,8 @@ if (studentForm) {
             await api("/api/students", {
                 method: "POST",
                 body: JSON.stringify({
-                    student_code: studentCode,
-                    name: studentName
+                    student_token: studentCode,
+                    student_name: studentName
                 })
             });
 
@@ -161,24 +163,26 @@ async function loadQuestions() {
 
         if (questions.length === 0) {
             table.innerHTML =
-                '<tr><td colspan="4">No questions created yet.</td></tr>';
+                '<tr><td colspan="5">No questions created yet.</td></tr>';
             return;
         }
 
         table.innerHTML = questions.map(question => `
             <tr>
-                <td>${escapeHtml(question.title)}</td>
+                <td>${escapeHtml(question.id)}</td>
 
-                <td>${escapeHtml(question.correct)}</td>
+                <td>${escapeHtml(question.question_text)}</td>
+
+                <td>${escapeHtml(question.correct_answer)}</td>
 
                 <td>
-                    ${question.active
+                    ${question.is_active
                         ? '<span class="active-tag">ACTIVE</span>'
                         : '<span class="inactive-tag">INACTIVE</span>'}
                 </td>
 
                 <td>
-                    ${question.active
+                    ${question.is_active
                         ? "Currently Active"
                         : `<button
                             class="activate-button"
@@ -206,8 +210,11 @@ async function activateQuestion(questionId) {
     if (!/^\d+$/.test(String(questionId))) return;
 
     try {
-        await api(`/api/questions/${questionId}/activate`, {
-            method: "POST"
+        await api("/api/questions/activate", {
+            method: "POST",
+            body: JSON.stringify({
+                question_id: Number(questionId)
+            })
         });
 
         showMessage(
@@ -235,7 +242,9 @@ async function loadActiveQuestion() {
     if (!element) return;
 
     try {
-        const question = await api("/api/active-question");
+        const data = await api("/api/active-question");
+        const question = data.question;
+        activeQuestionId = question ? question.id : null;
 
         if (!question) {
             element.textContent =
@@ -244,9 +253,10 @@ async function loadActiveQuestion() {
         }
 
         element.textContent =
-            `Q${question.id}: ${question.title}`;
+            `Q${question.id}: ${question.question_text}`;
 
     } catch (error) {
+        activeQuestionId = null;
         element.textContent = error.message;
     }
 }
@@ -262,7 +272,10 @@ async function loadResults() {
     if (!table) return;
 
     try {
-        const data = await api("/api/results");
+        const query = activeQuestionId
+            ? `?question_id=${encodeURIComponent(activeQuestionId)}`
+            : "";
+        const data = await api(`/api/results${query}`);
 
         const questionText = document.getElementById("resultsQuestion");
 
@@ -283,13 +296,13 @@ async function loadResults() {
         }
 
         questionText.textContent =
-            `Active Question: ${data.question.title}`;
+            `Active Question: ${data.question.question_text}`;
 
-        const counted = Number(data.counted) || 0;
-        const classSize = Number(data.total) || 0;
-        const correct = Number(data.correct) || 0;
-        const wrong = Number(data.wrong) || 0;
-        const notCounted = Math.max(0, classSize - counted);
+        const counted = Number(data.summary.submitted) || 0;
+        const classSize = Number(data.summary.total_students) || 0;
+        const correct = Number(data.summary.correct) || 0;
+        const wrong = Number(data.summary.incorrect) || 0;
+        const notCounted = Number(data.summary.unanswered) || 0;
 
         updateStat("counted", counted);
         updateStat("classSize", classSize);
@@ -303,14 +316,16 @@ async function loadResults() {
         } else {
             table.innerHTML = data.students.map(student => `
                 <tr>
-                    <td>${escapeHtml(student.student_code)}</td>
+                    <td>${escapeHtml(student.student_token)}</td>
 
-                    <td>${escapeHtml(student.name)}</td>
+                    <td>${escapeHtml(student.student_name)}</td>
 
-                    <td>${escapeHtml(student.answer)}</td>
+                    <td>${escapeHtml(student.answer || "-")}</td>
 
                     <td>
-                        ${student.is_correct
+                        ${student.status === "unanswered"
+                            ? "NOT COUNTED"
+                            : student.is_correct
                             ? '<span class="correct-tag">CORRECT</span>'
                             : '<span class="wrong-tag">WRONG</span>'}
                     </td>

@@ -48,10 +48,13 @@ class MultiCardScanner:
         """
         Detect multiple QR cards and their answer markers.
 
-        Expected QRDetector.detect_qr_codes(frame) output:
+        QRDetector.detect_multiple(frame) returns QR payloads and centres.
+
+        Detected QR data is expected in this form:
         [
             {
-                "data": "ROTQR:student_token",
+                "payload": "ROTQR:student_token",
+                "token": "student_token",
                 "center": (x, y)
             }
         ]
@@ -69,14 +72,14 @@ class MultiCardScanner:
         if frame is None:
             return []
 
-        qr_codes = self.qr_detector.detect_qr_codes(frame)
+        qr_codes = self.qr_detector.detect_multiple(frame)
         markers = self.marker_detector.detect_markers(frame)
 
         results = []
         used_markers = set()
 
         for qr in qr_codes:
-            qr_data = qr.get("data")
+            qr_data = qr.get("payload")
             qr_center = qr.get("center")
 
             if not qr_data or qr_center is None:
@@ -120,7 +123,10 @@ class MultiCardScanner:
                 marker_center
             )
 
-            student_token = qr_data.replace("ROTQR:", "", 1)
+            student_token = qr.get("token")
+
+            if not student_token:
+                continue
 
             results.append({
                 "student_token": student_token,

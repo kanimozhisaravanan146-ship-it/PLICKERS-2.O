@@ -1,10 +1,7 @@
 
 import json
-import uuid
 from pathlib import Path
 
-import cv2
-import numpy as np
 import qrcode
 
 from PIL import Image, ImageDraw, ImageFont
@@ -17,30 +14,31 @@ from PIL import Image, ImageDraw, ImageFont
 BASE_DIR = Path(__file__).resolve().parent
 
 try:
-    from config import QR_FOLDER, CARD_FOLDER
+    from config import OUTPUT_DIR, QR_FOLDER, CARD_FOLDER
 
     QR_DIR = Path(QR_FOLDER)
     CARD_DIR = Path(CARD_FOLDER)
 
 except ImportError:
-    QR_DIR = BASE_DIR / "output" / "qr_codes"
-    CARD_DIR = BASE_DIR / "output" / "cards"
+    OUTPUT_DIR = BASE_DIR / "output"
+    QR_DIR = OUTPUT_DIR / "qr_codes"
+    CARD_DIR = OUTPUT_DIR / "cards"
 
-MANIFEST_PATH = BASE_DIR / "output" / "qr_manifest.json"
+OUTPUT_DIR = Path(OUTPUT_DIR)
+MANIFEST_PATH = OUTPUT_DIR / "qr_manifest.json"
+PDF_PATH = OUTPUT_DIR / "student_qr_cards.pdf"
 
 SYSTEM_NAME = "PLICKERS_2.0"
 
-# Same orientation marker on every card.
-ARUCO_DICTIONARY = cv2.aruco.DICT_4X4_50
-ARUCO_MARKER_ID = 0
+ORIENTATION_MARKER_SIZE = 72
+ORIENTATION_MARKER_GAP = 10
+QR_TOP = 400
+PDF_DPI = 300
 
 from config import (
     CARD_WIDTH,
     CARD_HEIGHT,
-    QR_SIZE,
-    MARKER_SIZE,
-    ARUCO_DICTIONARY,
-    ARUCO_MARKER_ID
+    QR_SIZE
 )
 
 
@@ -56,38 +54,16 @@ class QRGenerator:
         CARD_DIR.mkdir(parents=True, exist_ok=True)
         MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-        self.dictionary = cv2.aruco.getPredefinedDictionary(
-            ARUCO_DICTIONARY
-        )
-
-        self.generated_ids = set()
-
-    # --------------------------------------------------
-    # GENERATE UNIQUE QR IDENTIFICATION
-    # --------------------------------------------------
-
-    def create_unique_id(self):
-
-        while True:
-
-            unique_id = uuid.uuid4().hex
-
-            if unique_id not in self.generated_ids:
-                self.generated_ids.add(unique_id)
-                return unique_id
-
     # --------------------------------------------------
     # GENERATE QR CODE
     # --------------------------------------------------
 
-    def generate_qr(self, unique_id):
+    def generate_qr(self, student_token, student_id):
 
-        qr_data = {
-            "system": SYSTEM_NAME,
-            "card_id": unique_id
-        }
+        if not isinstance(student_token, str) or not student_token.strip():
+            raise ValueError("Student token cannot be empty.")
 
-        qr_content = json.dumps(qr_data)
+        qr_content = f"ROTQR:{student_token}"
 
         qr = qrcode.QRCode(
             version=None,
@@ -109,39 +85,40 @@ class QRGenerator:
             Image.Resampling.NEAREST
         )
 
-        qr_path = QR_DIR / f"{unique_id}.png"
+        qr_path = QR_DIR / f"student_{student_id:04d}.png"
 
         qr_image.save(qr_path)
 
         return qr_image, qr_path
 
     # --------------------------------------------------
-    # GENERATE ARUCO ORIENTATION MARKER
+    # GENERATE RED ORIENTATION MARKER
     # --------------------------------------------------
 
     def generate_orientation_marker(self):
-
-        # Generate the same marker for every card.
-        # Its position relative to the QR code
-        # determines the selected answer.
-
-        marker = cv2.aruco.generateImageMarker(
-            self.dictionary,
-            ARUCO_MARKER_ID,
-            MARKER_SIZE
+        marker_image = Image.new(
+            "RGB",
+            (ORIENTATION_MARKER_SIZE, ORIENTATION_MARKER_SIZE),
+            "white"
         )
-
-        marker_image = Image.fromarray(marker).convert("RGB")
-
+        draw = ImageDraw.Draw(marker_image)
+        draw.ellipse(
+            (0, 0, ORIENTATION_MARKER_SIZE - 1, ORIENTATION_MARKER_SIZE - 1),
+            fill=(255, 0, 0)
+        )
         return marker_image
 
     # --------------------------------------------------
     # GENERATE PRINTABLE CARD
     # --------------------------------------------------
 
-    def generate_card(self, card_number, unique_id):
+    def generate_card(self, student, card_number):
 
-        qr_image, qr_path = self.generate_qr(unique_id)
+        student_id = student["id"]
+        student_name = student["student_name"]
+        student_token = student["student_token"]
+
+        qr_image, qr_path = self.generate_qr(student_token, student_id)
 
         marker_image = self.generate_orientation_marker()
 
@@ -167,25 +144,50 @@ class QRGenerator:
             title_font = ImageFont.load_default()
             text_font = ImageFont.load_default()
 
+        def draw_centered(text, y, font):
+            text_box = draw.textbbox((0, 0), text, font=font)
+            text_width = text_box[2] - text_box[0]
+            draw.text(
+                ((CARD_WIDTH - text_width) // 2, y),
+                text,
+                fill="black",
+                font=font
+            )
+
         # Title
         title = "PLICKERS 2.0"
+        draw_centered(title, 25, title_font)
+        draw_centered(f"STUDENT ID: {student_id}", 90, text_font)
 
-        title_box = draw.textbbox(
-            (0, 0), title, font=title_font
-        )
+        name_font = text_font
+        if student_name:
+            while True:
+                name_box = draw.textbbox(
+                    (0, 0),
+                    student_name,
+                    font=name_font
+                )
+                if name_box[2] - name_box[0] <= CARD_WIDTH - 80:
+                    break
 
-        title_width = title_box[2] - title_box[0]
+                font_size = getattr(name_font, "size", 0)
+                if font_size <= 18:
+                    break
 
-        draw.text(
-            ((CARD_WIDTH - title_width) // 2, 35),
-            title,
-            fill="black",
-            font=title_font
-        )
+                try:
+                    name_font = ImageFont.truetype(
+                        "arial.ttf",
+                        font_size - 2
+                    )
+                except OSError:
+                    name_font = ImageFont.load_default()
+                    break
 
-        # Orientation marker at the TOP of the QR.
-        marker_x = (CARD_WIDTH - MARKER_SIZE) // 2
-        marker_y = 140
+            draw_centered(student_name, 135, name_font)
+
+        # The red circle stays within 300 px of the QR centre for the scanner.
+        marker_x = (CARD_WIDTH - ORIENTATION_MARKER_SIZE) // 2
+        marker_y = QR_TOP - ORIENTATION_MARKER_SIZE - ORIENTATION_MARKER_GAP
 
         card.paste(
             marker_image,
@@ -194,7 +196,7 @@ class QRGenerator:
 
         # QR code below the orientation marker.
         qr_x = (CARD_WIDTH - QR_SIZE) // 2
-        qr_y = 400
+        qr_y = QR_TOP
 
         card.paste(
             qr_image,
@@ -202,50 +204,22 @@ class QRGenerator:
         )
 
         # Card number for human reference.
-        card_label = f"CARD {card_number:03d}"
-
-        label_box = draw.textbbox(
-            (0, 0), card_label, font=text_font
-        )
-
-        label_width = label_box[2] - label_box[0]
-
-        draw.text(
-            ((CARD_WIDTH - label_width) // 2, 970),
-            card_label,
-            fill="black",
-            font=text_font
-        )
+        draw_centered(f"CARD {card_number:03d}", 930, text_font)
 
         # Orientation instructions.
-        instruction = "Rotate card to select your answer"
-
-        instruction_box = draw.textbbox(
-            (0, 0), instruction, font=text_font
-        )
-
-        instruction_width = (
-            instruction_box[2] - instruction_box[0]
-        )
-
-        draw.text(
-            (
-                (CARD_WIDTH - instruction_width) // 2,
-                1040
-            ),
-            instruction,
-            fill="black",
-            font=text_font
-        )
+        draw_centered("Rotate card to select your answer", 990, text_font)
+        draw_centered("TOP A | RIGHT B | BOTTOM C | LEFT D", 1050, text_font)
 
         # Save printable card.
-        card_path = CARD_DIR / f"card_{card_number:03d}.png"
+        card_path = CARD_DIR / f"student_{student_id:04d}.png"
 
         card.save(card_path)
 
         return {
             "card_number": card_number,
-            "card_id": unique_id,
+            "student_id": student_id,
+            "student_name": student_name,
+            "student_token": student_token,
             "qr_path": str(qr_path),
             "card_path": str(card_path)
         }
@@ -254,40 +228,60 @@ class QRGenerator:
     # GENERATE ANY NUMBER OF CARDS
     # --------------------------------------------------
 
-    def generate_cards(self, count):
+    def generate_cards(self, students):
 
-        if not isinstance(count, int) or isinstance(count, bool):
-            raise ValueError("Card count must be an integer.")
+        if not isinstance(students, list) or not students:
+            raise ValueError("At least one registered student is required.")
 
-        if count <= 0:
-            raise ValueError("Enter a number greater than zero.")
+        normalized_students = []
+        seen_ids = set()
+        seen_tokens = set()
+
+        for student in students:
+            if not isinstance(student, dict):
+                raise ValueError("Student records must be dictionaries.")
+
+            try:
+                student_id = int(student["id"])
+                student_name = student.get("student_name", "")
+                student_token = student["student_token"]
+            except (KeyError, TypeError, ValueError):
+                raise ValueError(
+                    "Each student must have an ID and QR token."
+                ) from None
+
+            if student_id <= 0:
+                raise ValueError("Student IDs must be positive integers.")
+            if not isinstance(student_name, str):
+                raise ValueError("Student names must be strings.")
+            if not isinstance(student_token, str) or not student_token.strip():
+                raise ValueError("Each student must have a QR token.")
+            if student_id in seen_ids or student_token in seen_tokens:
+                raise ValueError("Student IDs and QR tokens must be unique.")
+
+            seen_ids.add(student_id)
+            seen_tokens.add(student_token)
+            normalized_students.append({
+                "id": student_id,
+                "student_name": student_name,
+                "student_token": student_token
+            })
 
         results = []
         manifest = {}
 
-        print("\nGenerating PLICKERS 2.0 QR cards...\n")
-
-        for number in range(1, count + 1):
-
-            unique_id = self.create_unique_id()
-
-            result = self.generate_card(
-                number,
-                unique_id
-            )
-
+        for number, student in enumerate(
+            sorted(normalized_students, key=lambda item: item["id"]),
+            start=1
+        ):
+            result = self.generate_card(student, number)
             results.append(result)
-
-            manifest[unique_id] = {
-                "card_number": number,
+            manifest[student["student_token"]] = {
+                "student_id": student["id"],
+                "student_name": student["student_name"],
                 "system": SYSTEM_NAME
             }
 
-            print(
-                f"Generated card {number}/{count}"
-            )
-
-        # Save QR identification mapping.
         with open(
             MANIFEST_PATH,
             "w",
@@ -300,17 +294,54 @@ class QRGenerator:
                 indent=4
             )
 
-        print("\n--------------------------------")
-        print("QR GENERATION COMPLETED")
-        print("--------------------------------")
-
-        print(f"Total cards generated: {count}")
-        print(f"Unique QR codes: {len(manifest)}")
-        print(f"QR images folder: {QR_DIR}")
-        print(f"Cards folder: {CARD_DIR}")
-        print(f"Manifest: {MANIFEST_PATH}")
-
         return results
+
+    def generate_pdf(self, students):
+        cards = self.generate_cards(students)
+        page_width = round(210 / 25.4 * PDF_DPI)
+        page_height = round(297 / 25.4 * PDF_DPI)
+        margin = round(10 / 25.4 * PDF_DPI)
+        gutter = round(5 / 25.4 * PDF_DPI)
+        card_width = (page_width - 2 * margin - gutter) // 2
+        card_height = round(card_width * CARD_HEIGHT / CARD_WIDTH)
+        row_gap = gutter
+        grid_height = 2 * card_height + row_gap
+        top = (page_height - grid_height) // 2
+        pages = []
+
+        for first in range(0, len(cards), 4):
+            page = Image.new("RGB", (page_width, page_height), "white")
+            page_draw = ImageDraw.Draw(page)
+
+            for slot, card_info in enumerate(cards[first:first + 4]):
+                row, column = divmod(slot, 2)
+                x = margin + column * (card_width + gutter)
+                y = top + row * (card_height + row_gap)
+
+                with Image.open(card_info["card_path"]) as card_image:
+                    resized = card_image.convert("RGB").resize(
+                        (card_width, card_height),
+                        Image.Resampling.LANCZOS
+                    )
+                    page.paste(resized, (x, y))
+
+                page_draw.rectangle(
+                    (x, y, x + card_width - 1, y + card_height - 1),
+                    outline=(160, 160, 160),
+                    width=2
+                )
+
+            pages.append(page)
+
+        PDF_PATH.parent.mkdir(parents=True, exist_ok=True)
+        pages[0].save(
+            PDF_PATH,
+            format="PDF",
+            resolution=PDF_DPI,
+            save_all=True,
+            append_images=pages[1:]
+        )
+        return PDF_PATH
 
 
 # --------------------------------------------------
@@ -318,21 +349,9 @@ class QRGenerator:
 # --------------------------------------------------
 
 if __name__ == "__main__":
+    import database
 
-    generator = QRGenerator()
-
-    try:
-
-        number_of_cards = int(
-            input("Enter the number of QR cards to generate: ")
-        )
-
-        generator.generate_cards(number_of_cards)
-
-    except ValueError as error:
-
-        print(f"\nError: {error}")
-
-    except Exception as error:
-
-        print(f"\nGeneration failed: {error}")
+    database.init_db()
+    students = database.get_students()
+    pdf_path = QRGenerator().generate_pdf(students)
+    print(f"Generated {len(students)} student cards: {pdf_path}")
