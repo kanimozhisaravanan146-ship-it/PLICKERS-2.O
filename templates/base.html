@@ -18,12 +18,11 @@
             <a href="{{ url_for('index') }}" class="side-link{% if request.path == '/' %} active{% endif %}">
                 <span class="nav-glyph">⌂</span> Dashboard
             </a>
-            <a href="{{ url_for('classes_page') }}" class="side-link{% if request.path == '/classes' %} active{% endif %}">
-                <span class="nav-glyph">▦</span> Classes
+            
+             <a href="{{ url_for('classes_page') }}" class="side-link{% if request.path == '/classes' or request.path == '/students' %} active{% endif %}">
+                <span class="nav-glyph">▦</span> Classes &amp; Students
             </a>
-            <a href="{{ url_for('students_page') }}" class="side-link{% if request.path == '/students' %} active{% endif %}">
-                <span class="nav-glyph">♙</span> Students
-            </a>
+
             <a href="{{ url_for('questions') }}" class="side-link{% if request.path == '/questions' %} active{% endif %}">
                 <span class="nav-glyph">☷</span> Questions
             </a>
@@ -35,6 +34,9 @@
             </a>
             <a href="{{ url_for('reports_page') }}" class="side-link{% if request.path == '/results' %} active{% endif %}">
                 <span class="nav-glyph">▤</span> Results &amp; Reports
+            </a>
+            <a href="{{ url_for('question_intelligence_page') }}" class="side-link{% if request.path == '/question-intelligence' %} active{% endif %}">
+               <span class="nav-glyph">✦</span> Question Intelligence
             </a>
         </nav>
         <div class="sidebar-foot">

@@ -2154,3 +2154,138 @@ footer {
     .report-picker { width: 100%; }
     .scanner-buttons button { min-width: 0; padding: 9px; }
 }
+
+.distribution-item,
+.accuracy-item {
+    padding: 18px;
+    margin-bottom: 16px;
+    border: 1px solid var(--border-color, #dddddd);
+    border-radius: 12px;
+}
+
+.distribution-item h3,
+.accuracy-item h3 {
+    margin-bottom: 16px;
+    font-size: 16px;
+}
+
+/* Answer distribution bars */
+
+.answer-bar-row {
+    display: grid;
+    grid-template-columns: 25px 1fr 100px;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.answer-bar-track,
+.accuracy-track {
+    width: 100%;
+    height: 12px;
+    overflow: hidden;
+    background: #e5e7eb;
+    border-radius: 20px;
+}
+
+.answer-bar-fill {
+    height: 100%;
+    background: #3986d7;
+    border-radius: 20px;
+    transition: width 0.4s ease;
+}
+
+.answer-bar-row span {
+    font-size: 13px;
+    text-align: right;
+}
+
+/* Correct and incorrect percentages */
+
+.correct-text {
+    color: #16834a;
+    font-weight: 600;
+    margin: 10px 0;
+}
+
+.incorrect-text {
+    color: #d14343;
+    font-weight: 600;
+    margin: 10px 0;
+}
+
+.correct-fill {
+    height: 100%;
+    background: #20a464;
+    border-radius: 20px;
+}
+
+.incorrect-fill {
+    height: 100%;
+    background: #df5555;
+    border-radius: 20px;
+}
+
+/* Questions needing attention */
+
+.question-attention {
+    background: #fff0f0;
+}
+
+.question-attention td {
+    color: #a52d2d;
+}
+
+/* Teacher suggestions */
+
+.suggestion-card {
+    padding: 16px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    border-left: 4px solid #3986d7;
+    background: #eff6ff;
+}
+
+.suggestion-card strong {
+    display: block;
+    margin-bottom: 6px;
+}
+
+.suggestion-card p {
+    margin: 0;
+    line-height: 1.6;
+}
+
+.suggestion-card.danger {
+    border-left-color: #dc4545;
+    background: #fff0f0;
+}
+
+.suggestion-card.warning {
+    border-left-color: #d69a20;
+    background: #fff8e6;
+}
+
+.suggestion-card.success {
+    border-left-color: #20965a;
+    background: #edfff4;
+}
+
+.suggestion-card.info {
+    border-left-color: #3986d7;
+    background: #eff6ff;
+}
+
+/* Small-screen layout */
+
+@media (max-width: 650px) {
+    .answer-bar-row {
+        grid-template-columns: 20px 1fr 85px;
+        gap: 8px;
+    }
+
+    .answer-bar-row span {
+        font-size: 11px;
+    }
+}
+
