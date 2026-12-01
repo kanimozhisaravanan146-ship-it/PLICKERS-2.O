@@ -26,7 +26,7 @@ from services import question_service
 from services import response_processor as response_processor_module
 from services import result_service as result_service_module
 from services import report_service
-
+from services import question_intelligence as question_intelligence_module
 
 # --------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -133,6 +133,24 @@ def tests_page():
 @app.route("/results")
 def reports_page():
     return render_template("results.html")
+@app.route("/question-intelligence")
+def question_intelligence_page():
+    return render_template("question_intelligence.html")
+
+
+@app.route("/api/question-intelligence")
+def question_intelligence_api():
+    try:
+        questions = question_intelligence_module.analyze_all_questions()
+
+        return jsonify({
+            "success": True,
+            "questions": questions
+        })
+
+    except Exception as error:
+        logger.exception("Question Intelligence analysis failed")
+        return api_error("Unable to analyse questions.", 500)
 
 
 # --------------------------------------------------
