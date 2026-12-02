@@ -89,6 +89,20 @@
             document.getElementById("progressText").textContent = `${percentage}% of class · ${total} students`;
             document.getElementById("progressBar").style.width = `${percentage}%`;
             document.getElementById("detectedCount").textContent = Math.max(seenStudentIds.size, submitted);
+            // Automatically stop when every student has responded
+if (total > 0 && submitted >= total && scanning) {
+    stopCamera();
+
+    startButton.disabled = true;
+    startButton.textContent = "All students responded";
+
+    setCameraStatus(
+        `Scanning completed! All ${total} students have submitted their answers.`,
+        false
+    );
+
+    addLog(`Class scanning completed: ${submitted}/${total} responses received.`);
+}
         } catch (error) {
             setCameraStatus(`Unable to refresh response progress: ${error.message}`, false);
         }
