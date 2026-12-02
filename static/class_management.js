@@ -5,6 +5,9 @@
     if (!classList) return;
 
     const byId = id => document.getElementById(id);
+    const cardSize = byId("cardSize");
+    const customCardSizeWrap = byId("customCardSizeWrap");
+    const customCardSize = byId("customCardSize");
     const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[char]);
@@ -60,13 +63,36 @@
         byId("selectedClassTitle").textContent = `${classroom.class_name} — ${classroom.section}`;
         byId("selectedClassMeta").textContent =
             `${classroom.academic_year}${classroom.is_archived ? " · Archived (read-only)" : ""}`;
-        byId("cardsDownload").href = `/classes/${id}/cards.pdf`;
+        updateCardLinks();
         byId("classTestLink").href = `/tests?class_id=${id}`;
         const page = window.location.pathname === "/students" ? "/students" : "/classes";
         history.replaceState(null, "", `${page}?class_id=${id}#studentRoster`);
         loadStudents();
         loadClassTests(id);
         renderClasses();
+    }
+
+    function cardSizeParameter() {
+        if (cardSize.value !== "custom") return cardSize.value;
+        if (!customCardSize.checkValidity()) return null;
+        return customCardSize.value;
+    }
+
+    function cardPdfUrl(studentId) {
+        const parameters = new URLSearchParams();
+        const size = cardSizeParameter();
+        if (size === null) return "#";
+        if (size) parameters.set("size_cm", size);
+        if (studentId) parameters.set("student_id", studentId);
+        const query = parameters.toString();
+        return `/classes/${selectedClassId}/cards.pdf${query ? `?${query}` : ""}`;
+    }
+
+    function updateCardLinks() {
+        byId("cardsDownload").href = cardPdfUrl();
+        document.querySelectorAll(".student-card-download").forEach(link => {
+            link.href = cardPdfUrl(link.dataset.studentId);
+        });
     }
 
     async function loadClassTests(classId) {
@@ -133,8 +159,9 @@
                 <tr>
                     <td><span class="code-chip">${escapeHtml(student.student_code)}</span></td>
                     <td>${escapeHtml(student.student_name)}</td>
-                    <td class="token-cell">${escapeHtml(student.student_token)}</td>
+                    <td class="token-cell">S${String(student.id).padStart(3, "0")}</td>
                     <td class="table-actions">
+                        <a class="btn-small student-card-download" data-student-id="${Number(student.id)}" href="${cardPdfUrl(Number(student.id))}">Card PDF</a>
                         <button type="button" class="btn-small edit-student" data-id="${Number(student.id)}">Edit</button>
                         <button type="button" class="btn-small btn-small-danger remove-student" data-id="${Number(student.id)}">Remove</button>
                     </td>
@@ -244,6 +271,12 @@
     });
 
     byId("studentTable").addEventListener("click", async event => {
+        const cardLink = event.target.closest(".student-card-download");
+        if (cardLink && cardSizeParameter() === null) {
+            event.preventDefault();
+            showMessage("studentMessage", "Enter a custom card side between 8 and 15 cm.", "error");
+            return;
+        }
         const button = event.target.closest("button[data-id]");
         if (!button) return;
         const studentId = Number(button.dataset.id);
@@ -282,6 +315,17 @@
     });
 
     byId("studentSearch").addEventListener("input", () => loadStudents());
+    cardSize.addEventListener("change", () => {
+        customCardSizeWrap.hidden = cardSize.value !== "custom";
+        updateCardLinks();
+    });
+    customCardSize.addEventListener("input", updateCardLinks);
+    byId("cardsDownload").addEventListener("click", event => {
+        if (cardSizeParameter() === null) {
+            event.preventDefault();
+            showMessage("studentMessage", "Enter a custom card side between 8 and 15 cm.", "error");
+        }
+    });
     byId("showArchived").addEventListener("change", refreshClasses);
 
     function normalizeHeader(value) {

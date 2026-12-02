@@ -2,6 +2,7 @@
 import os
 import logging
 import sqlite3
+import time
 from pathlib import Path
 
 import cv2
@@ -406,13 +407,36 @@ def class_cards_pdf(class_id):
     if not students:
         return api_error("Add at least one student before generating cards.", 404)
     try:
+        size_arg = request.args.get("size_cm")
+        try:
+            size_cm = float(size_arg) if size_arg is not None else None
+        except ValueError:
+            return api_error("Card side must be a number between 8 and 15 cm.", 400)
+
+        student_arg = request.args.get("student_id")
+        if student_arg is not None:
+            try:
+                student_id = int(student_arg)
+            except ValueError:
+                return api_error("Student ID must be an integer.", 400)
+            selected = [student for student in students if student["id"] == student_id]
+            if not selected:
+                return api_error("Student is not in this class.", 404)
+            students = selected
+
+        suffix = f"_{size_cm:g}cm" if size_cm is not None else ""
         pdf_path = (
             Path(OUTPUT_DIR) / "cards" /
-            f"class_{class_id}_student_qr_cards.pdf"
+            f"class_{class_id}_student_qr_cards{suffix}.pdf"
         )
-        generated = QRGenerator().generate_pdf(students, pdf_path=pdf_path)
+        generated = QRGenerator().generate_pdf(
+            students,
+            pdf_path=pdf_path,
+            size_cm=size_cm
+        )
         filename = (
-            f"{classroom['class_name']}_{classroom['section']}_qr_cards.pdf"
+            f"{classroom['class_name']}_{classroom['section']}"
+            f"{suffix}_qr_cards.pdf"
         ).replace(" ", "_")
         return send_file(
             generated,
@@ -420,6 +444,8 @@ def class_cards_pdf(class_id):
             as_attachment=True,
             download_name=filename
         )
+    except ValueError as error:
+        return api_error(str(error), 400)
     except Exception as error:
         logger.exception("Class student card PDF generation failed")
         return api_error(str(error), 500)
@@ -856,12 +882,18 @@ def scan_frame():
         if scanner is None:
             scanner = MultiCardScanner()
 
+        processing_started = time.perf_counter()
         results = process_scanned_frame(frame)
+        processing_ms = round(
+            (time.perf_counter() - processing_started) * 1000,
+            1
+        )
 
         return jsonify({
             "success": True,
             "status": "ok",
             "detected": len(results),
+            "processing_ms": processing_ms,
             "results": results
         })
     except Exception as error:

@@ -7,6 +7,7 @@ from a single camera frame using OpenCV.
 """
 
 import json
+import re
 
 import cv2
 import numpy as np
@@ -29,6 +30,21 @@ def decode_student_id(qr_data):
         decoded = str(student_id).strip() if student_id is not None else ""
         return decoded or None
     return value
+
+
+def classify_student_payload(payload):
+    """Return the identifier and lookup type for supported card payloads."""
+    if not isinstance(payload, str):
+        return None, None
+    value = payload.strip()
+    if value.startswith("ROTQR:"):
+        token = value[len("ROTQR:"):].strip()
+        return (token, "token") if token else (None, None)
+    if re.fullmatch(r"S\d{3,19}", value):
+        student_id = int(value[1:])
+        if 0 < student_id <= 9223372036854775807:
+            return value, "student_id"
+    return None, None
 
 
 def detect_multiple_qr(frame):
@@ -56,7 +72,7 @@ def detect_multiple_qr(frame):
 
 
 class QRDetector:
-    """Detect and decode multiple ROTQR QR codes."""
+    """Detect and decode multiple short-ID or legacy ROTQR cards."""
 
     def __init__(self):
         self.detector = cv2.QRCodeDetector()
@@ -77,59 +93,152 @@ class QRDetector:
         if frame is None or frame.size == 0:
             return []
 
-        results = []
+        decoded = []
+        candidates = []
 
-        try:
-            success, decoded_info, points, _ = (
-                self.detector.detectAndDecodeMulti(frame)
+        def add_result(payload, corners):
+            identifier, identifier_type = classify_student_payload(payload)
+            if not identifier:
+                return
+            points = np.asarray(corners, dtype=np.float32)
+            if points.shape != (4, 2):
+                return
+            center = np.mean(points, axis=0)
+            qr_size = max(
+                np.linalg.norm(points[0] - points[2]),
+                np.linalg.norm(points[1] - points[3])
             )
-        except cv2.error:
-            return []
-
-        if not success or points is None:
-            return []
-
-        for payload, qr_points in zip(decoded_info, points):
-
-            # Ignore empty or invalid QR payloads.
-            if not payload or not payload.startswith("ROTQR:"):
-                continue
-
-            token = payload[len("ROTQR:"):].strip()
-
-            if not token:
-                continue
-
-            # Convert corner points into NumPy array.
-            corners = np.asarray(qr_points, dtype=np.float32)
-
-            if corners.shape != (4, 2):
-                continue
-
-            # Calculate QR centre using the four corners.
-            center = np.mean(corners, axis=0)
-
-            # Calculate the two diagonal lengths.
-            diagonal_1 = np.linalg.norm(corners[0] - corners[2])
-            diagonal_2 = np.linalg.norm(corners[1] - corners[3])
-
-            qr_size = max(diagonal_1, diagonal_2)
-
             if qr_size <= 0:
-                continue
-
-            results.append({
+                return
+            if any(
+                (
+                    item["token"] == identifier
+                    and item["identifier_type"] == identifier_type
+                )
+                or np.linalg.norm(np.asarray(item["center"]) - center) < qr_size * 0.25
+                for item in decoded
+            ):
+                return
+            decoded.append({
                 "payload": payload,
-                "token": token,
-                "corners": corners,
-                "center": (
-                    float(center[0]),
-                    float(center[1])
-                ),
+                "token": identifier,
+                "identifier_type": identifier_type,
+                "corners": points,
+                "center": (float(center[0]), float(center[1])),
                 "size": float(qr_size)
             })
 
-        return results
+        def add_candidates(points):
+            if points is None:
+                return
+            for qr_points in np.asarray(points):
+                corners = np.asarray(qr_points, dtype=np.float32).reshape(-1, 2)
+                if corners.shape == (4, 2) and not any(
+                    np.linalg.norm(
+                        np.mean(existing, axis=0) - np.mean(corners, axis=0)
+                    ) < max(
+                        np.linalg.norm(existing[0] - existing[2]),
+                        np.linalg.norm(existing[1] - existing[3])
+                    ) * 0.25
+                    for existing in candidates
+                ):
+                    candidates.append(corners)
+
+        def decode_multi(image):
+            try:
+                success, payloads, points, _ = self.detector.detectAndDecodeMulti(image)
+            except cv2.error:
+                return
+            if points is None:
+                return
+            add_candidates(points)
+            if success:
+                for payload, qr_points in zip(payloads, points):
+                    add_result(payload, qr_points)
+
+        decode_multi(frame)
+
+        if not candidates or len(decoded) < len(candidates):
+            try:
+                found, points = self.detector.detectMulti(frame)
+            except cv2.error:
+                found, points = False, None
+            if found:
+                add_candidates(points)
+
+        if not candidates or len(decoded) < len(candidates):
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            enhanced = cv2.createCLAHE(
+                clipLimit=2.0,
+                tileGridSize=(8, 8)
+            ).apply(gray)
+            adaptive = cv2.adaptiveThreshold(
+                enhanced,
+                255,
+                cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv2.THRESH_BINARY,
+                31,
+                7
+            )
+            for prepared in (gray, enhanced, adaptive):
+                decode_multi(prepared)
+                if len(decoded) >= len(candidates) and decoded:
+                    break
+
+        for corners in candidates:
+            if any(
+                np.linalg.norm(np.asarray(item["center"]) - np.mean(corners, axis=0))
+                < item["size"] * 0.25
+                for item in decoded
+            ):
+                continue
+            edge_lengths = [
+                np.linalg.norm(corners[index] - corners[(index + 1) % 4])
+                for index in range(4)
+            ]
+            side = max(1, round(max(edge_lengths)))
+            target_side = max(320, min(960, side * 2))
+            destination = np.array([
+                [0, 0],
+                [target_side - 1, 0],
+                [target_side - 1, target_side - 1],
+                [0, target_side - 1]
+            ], dtype=np.float32)
+            try:
+                transform = cv2.getPerspectiveTransform(corners, destination)
+                rectified = cv2.warpPerspective(
+                    frame,
+                    transform,
+                    (target_side, target_side),
+                    borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=(255, 255, 255)
+                )
+                rectified = cv2.copyMakeBorder(
+                    rectified,
+                    target_side // 12,
+                    target_side // 12,
+                    target_side // 12,
+                    target_side // 12,
+                    cv2.BORDER_CONSTANT,
+                    value=(255, 255, 255)
+                )
+                payload, _, _ = self.detector.detectAndDecode(rectified)
+                if not payload:
+                    rectified_gray = cv2.cvtColor(rectified, cv2.COLOR_BGR2GRAY)
+                    payload, _, _ = self.detector.detectAndDecode(rectified_gray)
+            except cv2.error:
+                continue
+            add_result(payload, corners)
+
+        if not decoded:
+            try:
+                payload, points, _ = self.detector.detectAndDecode(frame)
+            except cv2.error:
+                return []
+            if points is not None:
+                add_result(payload, points)
+
+        return decoded
 
     def detect_single(self, frame: np.ndarray) -> Optional[dict]:
         """

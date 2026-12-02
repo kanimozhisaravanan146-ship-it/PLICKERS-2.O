@@ -205,8 +205,8 @@ The current Flask app also includes a local, single-teacher workflow for:
 
 - Managing classes and sections, with archive/restore.
 - Adding, editing, searching, and importing class rosters from CSV/XLSX.
-- Generating class-scoped A4 QR-card PDFs using the existing `ROTQR:` payload
-  and red orientation marker. Existing QR image files are reused.
+- Generating class-scoped, square QR-card PDFs using short database IDs and a
+  red orientation marker. Legacy `ROTQR:` cards remain accepted.
 - Managing and importing multiple-choice questions.
 - Assigning an ordered question set to a class test.
 - Starting, reviewing, and manually advancing one active question at a time.
@@ -267,6 +267,54 @@ under `output\reports`.
 9. Review the current question results, manually choose **Next question**,
    and repeat. Finish the test to lock the session.
 10. Open **Results & Reports** and download the completed test as PDF or XLSX.
+
+### 15 cm QR cards and scanner controls
+
+On **Classes & Students**, select a class and download its cards. The default
+and maximum side is 15 cm; smaller presets (10 cm and 12 cm) and custom sizes
+from 8–15 cm are available. Each PDF page contains one square card at the
+requested physical size, with a QR image about 12 cm square on the default
+card. The QR image is rendered at 300 DPI with a four-module white quiet zone,
+high error correction, and the red orientation marker. Use the **Card PDF**
+action on a student row to download only that student's card. Print at
+100%/actual size and disable printer options that scale to fit.
+
+New cards encode only a short ID such as `S042`, derived from the existing
+student database primary key. The scanner maps that ID back to its student
+record; existing student tokens and database relationships are unchanged.
+Previously printed `ROTQR:<token>` cards remain supported. The answer is still
+selected by rotating the same card: top A, right B, bottom C, and left D.
+Batch output is generated dynamically from the selected class roster, with no
+fixed class-size limit.
+
+The browser scanner requests the rear-facing camera and 1920×1080 when
+available, then displays the actual stream resolution. Its zoom slider applies
+the browser's real camera-track `zoom` constraint; it is disabled when the
+camera/browser does not expose zoom. Continuous autofocus is requested when
+supported. Captured frames are sent at their native video dimensions (rather
+than being cropped or downscaled before QR detection). The detector tries
+multi-code decoding, then selectively preprocesses and perspective-rectifies
+individual candidates when needed. It cannot restore detail missing from a
+blurry or low-resolution image.
+
+The original browser scanner requested only 1280×720 and its zoom control
+enlarged the preview with CSS rather than applying a zoom constraint to the
+camera track. The frame sent to the detector therefore remained unzoomed and
+low resolution. The updated path requests 1920×1080 when supported, requests
+continuous autofocus where available, and applies the browser's real camera
+track `zoom` constraint when exposed. It displays the actual stream resolution
+and reported zoom; it cannot force optical zoom, and browser APIs do not
+reliably identify optical versus digital zoom.
+
+Physical distance testing requires a real phone and printed cards. It has not
+been performed as part of this software change, so no success rate or
+5-metre detection claim is made. The 15 cm card is a configurable test design,
+not a guarantee at a particular distance; results depend on focus, optics,
+sensor resolution, lighting, print quality, and how much of the camera frame
+the card occupies. Record the phone model, actual camera resolution,
+camera-reported zoom, lighting, card and QR sizes, distance (15 cm, 50 cm,
+1 m, 2 m, 3 m, or 5 m), number detected versus attempts, and detection time
+when validating in the intended environment.
 
 Run the integration tests for class, test, QR, and export behavior with:
 

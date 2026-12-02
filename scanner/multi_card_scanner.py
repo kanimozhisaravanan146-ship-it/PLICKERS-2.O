@@ -12,7 +12,7 @@ class MultiCardScanner:
         self.qr_detector = QRDetector()
 
         # Maximum distance allowed between QR centre and marker.
-        self.max_marker_distance = 300
+        self.max_marker_distance = 400
 
     def calculate_distance(self, point1, point2):
         """Calculate distance between two points."""
@@ -53,8 +53,9 @@ class MultiCardScanner:
         Detected QR data is expected in this form:
         [
             {
-                "payload": "ROTQR:student_token",
-                "token": "student_token",
+                "payload": "S042",
+                "token": "S042",
+                "identifier_type": "student_id",
                 "center": (x, y)
             }
         ]
@@ -63,6 +64,7 @@ class MultiCardScanner:
         [
             {
                 "student_token": "...",
+                "identifier_type": "student_id" or "token",
                 "answer": "A",
                 "qr_center": (x, y),
                 "marker_center": (x, y)
@@ -85,14 +87,18 @@ class MultiCardScanner:
             if not qr_data or qr_center is None:
                 continue
 
-            # Only accept QR codes belonging to this project.
-            if not qr_data.startswith("ROTQR:"):
+            identifier_type = qr.get("identifier_type")
+            if identifier_type not in ("student_id", "token"):
                 continue
 
             closest_marker = None
             closest_distance = float("inf")
             closest_index = None
 
+            marker_distance_limit = max(
+                self.max_marker_distance,
+                qr.get("size", 0) * 0.75
+            )
             for index, marker in enumerate(markers):
                 if index in used_markers:
                     continue
@@ -106,7 +112,7 @@ class MultiCardScanner:
 
                 if (
                     distance < closest_distance
-                    and distance <= self.max_marker_distance
+                    and distance <= marker_distance_limit
                 ):
                     closest_distance = distance
                     closest_marker = marker
@@ -130,6 +136,7 @@ class MultiCardScanner:
 
             results.append({
                 "student_token": student_token,
+                "identifier_type": identifier_type,
                 "answer": answer,
                 "qr_center": qr_center,
                 "marker_center": marker_center

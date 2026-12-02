@@ -18,6 +18,11 @@
             <video id="video" autoplay playsinline muted></video>
             <div class="scan-overlay" aria-hidden="true"><span></span></div>
         </div>
+        <div class="camera-controls">
+            <label for="cameraZoom">Camera zoom <strong id="zoomLevel">Not supported</strong></label>
+            <input id="cameraZoom" type="range" min="1" max="1" step="0.1" value="1" disabled>
+            <div class="camera-details"><span>Resolution: <strong id="cameraResolution">—</strong></span><span id="cameraFacing">Rear camera preferred</span><span>Detection: <strong id="lastScanTime">—</strong></span></div>
+        </div>
         <canvas id="canvas" hidden></canvas>
         <div class="scanner-buttons">
             <button type="button" id="startCamera">Start scanning</button>
@@ -30,7 +35,7 @@
     <aside class="scan-side">
         <article class="panel scan-progress-card">
             <p class="eyebrow">RESPONSE PROGRESS</p>
-            <div class="progress-number"><strong id="responsesCount">0</strong><span>responses received</span></div>
+            <div class="progress-number"><strong id="responsesCount">0</strong><span>accepted unique responses</span></div>
             <div class="progress-track"><span id="progressBar" style="width:0%"></span></div>
             <div class="progress-meta"><span id="progressText">0% of class</span><span><b id="detectedCount">0</b> detected</span></div>
             <div class="scan-mini-stats"><div><span>Correct</span><strong id="correctCount">0</strong></div><div><span>To go</span><strong id="unansweredCount">0</strong></div></div>

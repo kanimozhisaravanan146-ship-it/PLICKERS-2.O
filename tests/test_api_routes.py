@@ -155,6 +155,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["status"], "ok")
         self.assertEqual(response.json["results"], processed)
+        self.assertIsInstance(response.json["processing_ms"], (int, float))
         scanner.scan_frame.assert_called_once()
         process_responses.assert_called_once_with(detections)
 

@@ -35,9 +35,20 @@
 <section class="panel roster-panel" id="studentRoster" hidden>
     <div class="panel-heading roster-heading">
         <div><p class="eyebrow">ACTIVE CLASS</p><h2 id="selectedClassTitle">Select a class</h2><p id="selectedClassMeta" class="text-muted"></p></div>
-        <div class="form-actions compact-actions">
-            <a id="cardsDownload" class="button-link" href="#">Download student QR cards PDF</a>
-        </div>
+    <div class="card-export-controls">
+        <label for="cardSize">Printed card side</label>
+        <select id="cardSize">
+            <option value="15" selected>15 cm · standard card</option>
+            <option value="12">12 cm</option>
+            <option value="10">10 cm</option>
+            <option value="custom">Custom (8–15 cm)</option>
+        </select>
+        <label id="customCardSizeWrap" for="customCardSize" hidden>
+            Custom side (cm)
+            <input type="number" id="customCardSize" min="8" max="15" step="0.5" value="15">
+        </label>
+        <a id="cardsDownload" class="button-link" href="#">Download class cards PDF</a>
+    </div>
     </div>
 
     <section class="class-assessments">
@@ -79,7 +90,7 @@
     <div id="studentMessage" class="message" role="status"></div>
     <div class="table-wrapper">
         <table>
-            <thead><tr><th>Student code</th><th>Student name</th><th>QR identifier</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Student code</th><th>Student name</th><th>QR identifier</th><th>Card &amp; actions</th></tr></thead>
             <tbody id="studentTable"><tr><td colspan="4">Select a class to load its roster.</td></tr></tbody>
         </table>
     </div>

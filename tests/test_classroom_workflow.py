@@ -220,7 +220,7 @@ class ClassroomWorkflowTests(unittest.TestCase):
         qr_path = self.output / "qr_codes" / f"student_{student['id']:04d}.png"
         qr_image = cv2.imread(str(qr_path))
         payload, _, _ = cv2.QRCodeDetector().detectAndDecode(qr_image)
-        self.assertEqual(payload, f"ROTQR:{student['student_token']}")
+        self.assertEqual(payload, f"S{student['id']:03d}")
         original_mtime = qr_path.stat().st_mtime_ns
         again = self.client.get(f"/classes/{class_id}/cards.pdf")
         self.assertEqual(again.status_code, 200)
@@ -230,7 +230,11 @@ class ClassroomWorkflowTests(unittest.TestCase):
         question_id = self.add_question("Capital?", "A")
         test_id = self.create_test(class_id, "Export test", [question_id])
         self.assertEqual(self.client.post(f"/api/tests/{test_id}/start").status_code, 200)
-        response_processor.process_response(student["student_token"], "A")
+        response_processor.process_response(
+            f"S{student['id']:03d}",
+            "A",
+            identifier_type="student_id"
+        )
         self.assertEqual(self.client.post(f"/api/tests/{test_id}/finish").status_code, 200)
 
         pdf = self.client.get(f"/reports/{test_id}.pdf")

@@ -6,23 +6,29 @@ Checks student identity, active question,
 and duplicate submissions.
 """
 
+import logging
+import re
+
 import database
 
+logger = logging.getLogger(__name__)
 
-def process_response(student_token, answer):
+
+def process_response(student_token, answer, identifier_type="token"):
     """
     Process one scanned student response.
 
     Parameters:
-        student_token: Unique token decoded from the student's QR.
+        student_token: QR identifier decoded from the student's card.
         answer: Answer decoded from card orientation (A/B/C/D).
+        identifier_type: "token" for legacy cards or "student_id" for new cards.
 
     Returns:
         Dictionary containing the response status and message.
     """
 
     # 1. Validate QR token
-    if not student_token or not student_token.strip():
+    if not isinstance(student_token, str) or not student_token.strip():
         return {
             "success": False,
             "status": "invalid_qr",
@@ -48,8 +54,30 @@ def process_response(student_token, answer):
             "message": "Answer must be A, B, C, or D."
         }
 
-    # 3. Find student using the QR token
-    student = database.get_student_by_token(student_token)
+    # 3. Resolve the identifier without allowing new IDs to collide with legacy tokens.
+    if identifier_type == "student_id":
+        if not re.fullmatch(r"S\d{3,19}", student_token):
+            return {
+                "success": False,
+                "status": "invalid_qr",
+                "message": "Student QR identifier is invalid."
+            }
+        database_id = int(student_token[1:])
+        if not 0 < database_id <= 9223372036854775807:
+            return {
+                "success": False,
+                "status": "invalid_qr",
+                "message": "Student QR identifier is invalid."
+            }
+        student = database.get_student_by_id(database_id)
+    elif identifier_type == "token":
+        student = database.get_student_by_token(student_token)
+    else:
+        return {
+            "success": False,
+            "status": "invalid_qr",
+            "message": "Student QR identifier type is invalid."
+        }
 
     if student is None:
         return {
@@ -179,15 +207,32 @@ def process_multiple_responses(scanned_cards):
 
     results = []
 
-    for card in scanned_cards:
+    for index, card in enumerate(scanned_cards):
+        if not isinstance(card, dict):
+            results.append({
+                "success": False,
+                "status": "invalid_qr",
+                "message": "Scanned card data is invalid."
+            })
+            continue
 
         student_token = card.get("student_token")
+        identifier_type = card.get("identifier_type", "token")
         answer = card.get("answer")
 
-        result = process_response(
-            student_token,
-            answer
-        )
+        try:
+            result = process_response(
+                student_token,
+                answer,
+                identifier_type=identifier_type
+            )
+        except Exception as error:
+            logger.exception("Failed to process scanned card %s", index + 1)
+            result = {
+                "success": False,
+                "status": "error",
+                "message": str(error)
+            }
 
         results.append(result)
 

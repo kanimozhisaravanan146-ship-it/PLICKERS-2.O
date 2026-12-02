@@ -16,6 +16,12 @@ class TestResponseProcessor(unittest.TestCase):
 
     def setUp(self):
         """Prepare sample student and question data."""
+        active_test_patcher = patch(
+            "services.response_processor.database.get_active_test",
+            return_value=None
+        )
+        active_test_patcher.start()
+        self.addCleanup(active_test_patcher.stop)
 
         self.student = {
             "id": 1,
@@ -79,6 +85,35 @@ class TestResponseProcessor(unittest.TestCase):
             10,
             "B"
         )
+
+    @patch("services.response_processor.database.save_response")
+    @patch("services.response_processor.database.get_student_response")
+    @patch("services.response_processor.database.get_active_question")
+    @patch("services.response_processor.database.get_student_by_id")
+    def test_short_student_id_resolves_through_database_primary_key(
+        self,
+        mock_get_student,
+        mock_get_question,
+        mock_get_previous_response,
+        mock_save_response
+    ):
+        mock_get_student.return_value = self.student
+        mock_get_question.return_value = self.question
+        mock_get_previous_response.side_effect = [
+            None,
+            {"student_id": 1, "question_id": 10, "is_correct": 1}
+        ]
+        mock_save_response.return_value = True
+
+        result = response_processor.process_response(
+            "S001",
+            "B",
+            identifier_type="student_id"
+        )
+
+        self.assertTrue(result["success"])
+        mock_get_student.assert_called_once_with(1)
+        mock_save_response.assert_called_once_with(1, 10, "B")
 
     # --------------------------------------------------
     # TEST 2: UNKNOWN STUDENT
@@ -249,6 +284,21 @@ class TestResponseProcessor(unittest.TestCase):
             result["status"],
             "duplicate"
         )
+
+    @patch("services.response_processor.process_response")
+    def test_batch_continues_after_one_card_processing_error(self, process):
+        process.side_effect = [
+            RuntimeError("database temporarily unavailable"),
+            {"success": True, "status": "recorded", "student_id": 2}
+        ]
+
+        results = response_processor.process_multiple_responses([
+            {"student_token": "first", "answer": "A"},
+            {"student_token": "second", "answer": "B"}
+        ])
+
+        self.assertEqual([item["status"] for item in results], ["error", "recorded"])
+        self.assertEqual(results[1]["student_id"], 2)
 
 
 if __name__ == "__main__":

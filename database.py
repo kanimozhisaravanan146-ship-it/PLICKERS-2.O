@@ -326,6 +326,27 @@ def get_student_by_token(student_token):
         return dict(row) if row else None
 
 
+def get_student_by_id(student_id):
+    """Find a student using the stable database ID printed in new QR cards."""
+    if isinstance(student_id, bool):
+        return None
+    try:
+        student_id = int(student_id)
+    except (TypeError, ValueError):
+        return None
+    if student_id <= 0:
+        return None
+
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT id, student_name, student_token, student_code, class_id
+            FROM students
+            WHERE id = ?
+        """, (student_id,)).fetchone()
+
+        return dict(row) if row else None
+
+
 # --------------------------------------------------
 # QUESTION FUNCTIONS
 # --------------------------------------------------

@@ -1926,6 +1926,41 @@ footer {
     min-width: 110px;
 }
 
+.camera-controls {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 5px 12px;
+    align-items: center;
+    margin-top: 12px;
+    color: #c1ccdc;
+    font-size: 11px;
+}
+
+.camera-controls label {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.camera-controls input[type="range"] {
+    width: 100%;
+    accent-color: #72d9a5;
+}
+
+.camera-details {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    color: #91a1bb;
+    font-size: 10px;
+}
+
+.camera-details strong {
+    color: #dce5f2;
+}
+
 .scanner-status {
     min-height: 20px;
     margin-top: 9px;
@@ -1956,6 +1991,31 @@ footer {
 
 .scan-side .panel {
     margin: 0;
+}
+
+.card-export-controls {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr) minmax(190px, 1fr);
+    gap: 8px 12px;
+    align-items: end;
+}
+
+.card-export-controls > label {
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.card-export-controls select,
+.card-export-controls input {
+    min-height: 38px;
+}
+
+.card-export-controls a {
+    text-align: center;
+}
+
+.card-export-controls a[aria-disabled="true"] {
+    opacity: 0.6;
 }
 
 .progress-number {

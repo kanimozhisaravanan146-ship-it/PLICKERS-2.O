@@ -8,11 +8,13 @@ class Camera:
     and camera release using OpenCV.
     """
 
-    def __init__(self, camera_index=0, width=1280, height=720):
+    def __init__(self, camera_index=0, width=1920, height=1080):
         self.camera_index = camera_index
         self.width = width
         self.height = height
         self.cap = None
+        self.actual_width = None
+        self.actual_height = None
 
     def start(self):
         """Initialize and start the camera."""
@@ -30,8 +32,14 @@ class Camera:
         # Set camera resolution
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        self.cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        self.actual_width = round(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        self.actual_height = round(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-        print("Camera started successfully.")
+        print(
+            "Camera started successfully at "
+            f"{self.actual_width}x{self.actual_height}."
+        )
         return True
 
     def read_frame(self):
@@ -55,6 +63,8 @@ class Camera:
         if self.cap is not None:
             self.cap.release()
             self.cap = None
+        self.actual_width = None
+        self.actual_height = None
 
         print("Camera stopped.")
 

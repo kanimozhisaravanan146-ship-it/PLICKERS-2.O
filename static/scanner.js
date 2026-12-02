@@ -7,6 +7,8 @@
     const startButton = document.getElementById("startCamera");
     const pauseButton = document.getElementById("pauseCamera");
     const stopButton = document.getElementById("stopCamera");
+    const zoomControl = document.getElementById("cameraZoom");
+    const zoomLabel = document.getElementById("zoomLevel");
     const statusText = document.getElementById("scannerStatus");
     const scanLog = document.getElementById("scanLog");
     const seenStudentIds = new Set();
@@ -17,6 +19,7 @@
     let scanTimer = null;
     let sessionTimer = null;
     let context = null;
+    let activeResponseKey = null;
 
     async function api(url, options = {}) {
         const response = await fetch(url, options);
@@ -86,9 +89,11 @@
             document.getElementById("correctCount").textContent = Number(summary.correct) || 0;
             document.getElementById("unansweredCount").textContent =
                 summary.unanswered === undefined ? Math.max(0, total - submitted) : summary.unanswered;
-            document.getElementById("progressText").textContent = `${percentage}% of class · ${total} students`;
+            document.getElementById("progressText").textContent =
+                `${submitted}/${total} students · ${percentage}%`;
             document.getElementById("progressBar").style.width = `${percentage}%`;
             document.getElementById("detectedCount").textContent = Math.max(seenStudentIds.size, submitted);
+<<<<<<< HEAD
             // Automatically stop when every student has responded
 if (total > 0 && submitted >= total && scanning) {
     stopCamera();
@@ -103,6 +108,15 @@ if (total > 0 && submitted >= total && scanning) {
 
     addLog(`Class scanning completed: ${submitted}/${total} responses received.`);
 }
+=======
+            if (total > 0 && submitted >= total && scanning) {
+                stopCamera();
+                setCameraStatus(
+                    `Class complete · ${submitted}/${total} unique responses. Camera released.`,
+                    false
+                );
+            }
+>>>>>>> e4cef41 (Updated QR version is Success)
         } catch (error) {
             setCameraStatus(`Unable to refresh response progress: ${error.message}`, false);
         }
@@ -111,6 +125,13 @@ if (total > 0 && submitted >= total && scanning) {
     async function updateSession() {
         try {
             const result = await api("/api/active-question");
+            const responseKey = result.test
+                ? `test-${result.test.id}-question-${result.question ? result.question.id : "none"}`
+                : `question-${result.question ? result.question.id : "none"}`;
+            if (activeResponseKey !== null && activeResponseKey !== responseKey) {
+                seenStudentIds.clear();
+            }
+            activeResponseKey = responseKey;
             context = { question: result.question, test: result.test };
             const classLabel = document.getElementById("activeClass");
             const testLabel = document.getElementById("activeTest");
@@ -165,13 +186,21 @@ if (total > 0 && submitted >= total && scanning) {
                 canvas.getContext("2d", { willReadFrequently: true })
                     .drawImage(video, 0, 0, canvas.width, canvas.height);
                 const blob = await new Promise(resolve =>
-                    canvas.toBlob(resolve, "image/jpeg", 0.75)
+                    canvas.toBlob(resolve, "image/jpeg", 0.92)
                 );
                 if (!blob) throw new Error("Could not capture a camera frame.");
                 const formData = new FormData();
                 formData.append("frame", blob, "classroom.jpg");
                 const result = await api("/api/scan-frame", { method: "POST", body: formData });
+                if (typeof result.processing_ms === "number") {
+                    document.getElementById("lastScanTime").textContent =
+                        `${result.processing_ms} ms/frame`;
+                }
                 if (Array.isArray(result.results)) result.results.forEach(processScanResult);
+                if (Array.isArray(result.results) && result.results.length) {
+                    await updateProgress();
+                }
+                if (!scanning) return;
                 if (result.status === "no_question") {
                     setCameraStatus("No question is active. Start a test before scanning answers.", true);
                 } else if (result.status === "ok") {
@@ -186,6 +215,62 @@ if (total > 0 && submitted >= total && scanning) {
         } finally {
             scanBusy = false;
             if (scanning) scanTimer = window.setTimeout(scanFrame, scanInterval);
+        }
+    }
+
+    function showCameraSettings(track) {
+        const settings = track.getSettings();
+        const width = settings.width || video.videoWidth;
+        const height = settings.height || video.videoHeight;
+        document.getElementById("cameraResolution").textContent =
+            width && height ? `${width} × ${height}` : "Unavailable";
+        document.getElementById("cameraFacing").textContent =
+            settings.facingMode === "environment"
+                ? "Rear camera"
+                : settings.facingMode === "user"
+                    ? "Front camera"
+                    : "Rear camera preferred";
+
+        const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+        const zoom = capabilities.zoom;
+        if (zoom && typeof zoom.min === "number" && typeof zoom.max === "number") {
+            zoomControl.min = zoom.min;
+            zoomControl.max = zoom.max;
+            zoomControl.step = zoom.step || 0.1;
+            zoomControl.value = settings.zoom || zoom.min;
+            zoomControl.disabled = false;
+            zoomLabel.textContent = `${Number(zoomControl.value).toFixed(1)}×`;
+        } else {
+            zoomControl.disabled = true;
+            zoomLabel.textContent = "Not supported";
+        }
+
+        if (capabilities.focusMode &&
+            capabilities.focusMode.includes("continuous")) {
+            track.applyConstraints({
+                advanced: [{ focusMode: "continuous" }]
+            }).catch(error => {
+                addLog(`Continuous autofocus unavailable: ${error.message}`, "scan-error");
+            });
+        }
+    }
+
+    async function applyCameraZoom() {
+        const track = cameraStream && cameraStream.getVideoTracks()[0];
+        if (!track || zoomControl.disabled) return;
+        try {
+            await track.applyConstraints({
+                advanced: [{ zoom: Number(zoomControl.value) }]
+            });
+            const settings = track.getSettings();
+            zoomLabel.textContent =
+                `${Number(settings.zoom || zoomControl.value).toFixed(1)}×`;
+        } catch (error) {
+            const settings = track.getSettings();
+            zoomControl.value = settings.zoom || zoomControl.min;
+            zoomLabel.textContent =
+                `${Number(zoomControl.value).toFixed(1)}× · unavailable`;
+            addLog(`Camera zoom could not be applied: ${error.message}`, "scan-error");
         }
     }
 
@@ -207,11 +292,17 @@ if (total > 0 && submitted >= total && scanning) {
         try {
             setCameraStatus("Requesting camera permission…", false);
             cameraStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+                video: {
+                    facingMode: { ideal: "environment" },
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                    frameRate: { ideal: 30 }
+                },
                 audio: false
             });
             video.srcObject = cameraStream;
             await video.play();
+            showCameraSettings(cameraStream.getVideoTracks()[0]);
             await updateSession();
             scanning = true;
             startButton.disabled = true;
@@ -243,6 +334,10 @@ if (total > 0 && submitted >= total && scanning) {
         if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
         cameraStream = null;
         video.srcObject = null;
+        document.getElementById("cameraResolution").textContent = "—";
+        document.getElementById("cameraFacing").textContent = "Rear camera preferred";
+        zoomControl.disabled = true;
+        zoomLabel.textContent = "Not supported";
         startButton.disabled = false;
         startButton.textContent = "Start scanning";
         pauseButton.disabled = true;
@@ -253,6 +348,7 @@ if (total > 0 && submitted >= total && scanning) {
     startButton.addEventListener("click", startCamera);
     pauseButton.addEventListener("click", pauseCamera);
     stopButton.addEventListener("click", stopCamera);
+    zoomControl.addEventListener("change", applyCameraZoom);
     window.addEventListener("pagehide", stopCamera);
     updateSession();
 })();

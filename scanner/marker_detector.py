@@ -4,7 +4,7 @@ import numpy as np
 
 
 class MarkerDetector:
-    def __init__(self, min_radius=5, max_radius=60):
+    def __init__(self, min_radius=3, max_radius=None):
         self.min_radius = min_radius
         self.max_radius = max_radius
 
@@ -24,10 +24,10 @@ class MarkerDetector:
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
         # Red appears at both ends of the HSV hue range.
-        lower_red_1 = np.array([0, 100, 80])
+        lower_red_1 = np.array([0, 70, 40])
         upper_red_1 = np.array([10, 255, 255])
 
-        lower_red_2 = np.array([160, 100, 80])
+        lower_red_2 = np.array([160, 70, 40])
         upper_red_2 = np.array([180, 255, 255])
 
         mask_1 = cv2.inRange(hsv, lower_red_1, upper_red_1)
@@ -36,7 +36,7 @@ class MarkerDetector:
         mask = cv2.bitwise_or(mask_1, mask_2)
 
         # Remove small noise.
-        kernel = np.ones((5, 5), np.uint8)
+        kernel = np.ones((3, 3), np.uint8)
         mask = cv2.morphologyEx(
             mask, cv2.MORPH_OPEN, kernel
         )
@@ -69,8 +69,8 @@ class MarkerDetector:
 
             (x, y), radius = cv2.minEnclosingCircle(contour)
 
-            if not (
-                self.min_radius <= radius <= self.max_radius
+            if radius < self.min_radius or (
+                self.max_radius is not None and radius > self.max_radius
             ):
                 continue
 
