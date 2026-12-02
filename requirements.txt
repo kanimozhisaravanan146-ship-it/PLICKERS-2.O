@@ -3,7 +3,7 @@
 Flask
 
 # Computer vision and image processing
-opencv-python
+opencv-python-headless
 numpy
 
 # QR code generation
@@ -16,3 +16,4 @@ pytest
 # Data handling and question import
 pandas
 openpyxl>=3.1
+gunicorn
