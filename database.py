@@ -735,12 +735,20 @@ def set_class_archived(class_id, archived):
 
 def delete_class(class_id):
     with get_connection() as connection:
+        class_row = connection.execute("""
+            SELECT is_archived FROM classes WHERE id = ?
+        """, (class_id,)).fetchone()
+        if class_row is None:
+            return False
+        if not class_row["is_archived"]:
+            raise ValueError("Archive this class before permanently deleting it.")
+
         has_tests = connection.execute("""
             SELECT 1 FROM tests WHERE class_id = ? LIMIT 1
         """, (class_id,)).fetchone()
         if has_tests:
             raise ValueError(
-                "This class has tests and reports. Archive it to preserve records."
+                "This class has tests and reports and cannot be permanently deleted."
             )
         connection.execute("""
             UPDATE students
@@ -889,6 +897,83 @@ def get_tests(class_id=None):
             params = (class_id,)
         query += " GROUP BY t.id ORDER BY t.created_at DESC, t.id DESC"
         return [dict(row) for row in connection.execute(query, params).fetchall()]
+
+
+def _delete_test_in_transaction(connection, test_id):
+    test = connection.execute("""
+        SELECT t.id, t.class_id, t.status, c.is_archived
+        FROM tests t
+        JOIN classes c ON c.id = t.class_id
+        WHERE t.id = ?
+    """, (test_id,)).fetchone()
+    if test is None:
+        return None
+    if not test["is_archived"]:
+        raise ValueError("Tests can only be deleted from an archived class.")
+
+    exclusive_questions = connection.execute("""
+        SELECT tq.question_id
+        FROM test_questions tq
+        WHERE tq.test_id = ?
+          AND NOT EXISTS (
+              SELECT 1
+              FROM test_questions other
+              WHERE other.question_id = tq.question_id
+                AND other.test_id != tq.test_id
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM responses r
+              WHERE r.question_id = tq.question_id
+                AND (r.test_id IS NULL OR r.test_id != tq.test_id)
+          )
+    """, (test_id,)).fetchall()
+
+    if test["status"] == "in_progress":
+        connection.execute("""
+            UPDATE questions SET is_active = 0
+            WHERE id IN (
+                SELECT question_id FROM test_questions WHERE test_id = ?
+            )
+        """, (test_id,))
+
+    connection.execute("DELETE FROM tests WHERE id = ?", (test_id,))
+    connection.executemany("""
+        DELETE FROM questions WHERE id = ?
+    """, [(row["question_id"],) for row in exclusive_questions])
+    return {
+        "id": test["id"],
+        "class_id": test["class_id"],
+        "status": test["status"]
+    }
+
+
+def delete_test(test_id):
+    with get_connection() as connection:
+        return _delete_test_in_transaction(connection, test_id)
+
+
+def delete_tests_for_class(class_id):
+    with get_connection() as connection:
+        classroom = connection.execute("""
+            SELECT is_archived FROM classes WHERE id = ?
+        """, (class_id,)).fetchone()
+        if classroom is None:
+            return None
+        if not classroom["is_archived"]:
+            raise ValueError("Tests can only be deleted from an archived class.")
+
+        test_ids = [
+            row["id"] for row in connection.execute("""
+                SELECT id FROM tests WHERE class_id = ? ORDER BY id
+            """, (class_id,)).fetchall()
+        ]
+        deleted_tests = []
+        for test_id in test_ids:
+            deleted = _delete_test_in_transaction(connection, test_id)
+            if deleted is not None:
+                deleted_tests.append(deleted)
+        return deleted_tests
 
 
 def get_test(test_id):

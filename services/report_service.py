@@ -293,3 +293,17 @@ def generate_excel_report(test_id):
     output_path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(output_path)
     return output_path
+
+
+def delete_test_reports(test_ids):
+    reports_directory = Path(OUTPUT_DIR) / "reports"
+    deleted_paths = []
+    for test_id in sorted({int(test_id) for test_id in test_ids}):
+        for extension in ("pdf", "xlsx"):
+            path = reports_directory / f"test_{test_id}_report.{extension}"
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                continue
+            deleted_paths.append(path)
+    return deleted_paths

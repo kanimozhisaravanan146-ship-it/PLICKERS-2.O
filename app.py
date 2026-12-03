@@ -83,6 +83,20 @@ def process_scanned_frame(frame):
     return response_processor.process_multiple_responses(detections)
 
 
+def reset_scanning_state_after_test_deletion(deleted_tests):
+    global active_question_id
+    global scanning
+
+    if any(test["status"] == "in_progress" for test in deleted_tests):
+        active_question_id = None
+        scanning = False
+    elif (
+        active_question_id is not None
+        and database.get_question_by_id(active_question_id) is None
+    ):
+        active_question_id = None
+
+
 # --------------------------------------------------
 # INITIALIZE EXISTING SERVICES
 # --------------------------------------------------
@@ -622,7 +636,7 @@ def question_detail_api(question_id):
         return api_error(str(error), 500)
 
 
-@app.route("/api/tests", methods=["GET", "POST"])
+@app.route("/api/tests", methods=["GET", "POST", "DELETE"])
 def tests_api():
     if request.method == "GET":
         class_id = request.args.get("class_id")
@@ -635,6 +649,32 @@ def tests_api():
             return jsonify(database.get_tests(class_id))
         except Exception as error:
             logger.exception("Test retrieval failed")
+            return api_error(str(error), 500)
+
+    if request.method == "DELETE":
+        class_id_arg = request.args.get("class_id")
+        if class_id_arg is None:
+            return api_error("Class ID is required.", 400)
+        try:
+            class_id = int(class_id_arg)
+        except ValueError:
+            return api_error("Class ID must be an integer.", 400)
+        try:
+            deleted_tests = database.delete_tests_for_class(class_id)
+            if deleted_tests is None:
+                return api_error("Class not found.", 404)
+            reset_scanning_state_after_test_deletion(deleted_tests)
+            report_service.delete_test_reports(
+                test["id"] for test in deleted_tests
+            )
+            return jsonify({
+                "success": True,
+                "deleted_count": len(deleted_tests)
+            })
+        except ValueError as error:
+            return api_error(str(error), 409)
+        except Exception as error:
+            logger.exception("Class tests deletion failed")
             return api_error(str(error), 500)
 
     data = request.get_json(silent=True)
@@ -661,8 +701,25 @@ def tests_api():
         return api_error(str(error), 500)
 
 
-@app.route("/api/tests/<int:test_id>", methods=["GET"])
+@app.route("/api/tests/<int:test_id>", methods=["GET", "DELETE"])
 def test_detail_api(test_id):
+    if request.method == "DELETE":
+        try:
+            deleted_test = database.delete_test(test_id)
+            if deleted_test is None:
+                return api_error("Test not found.", 404)
+            reset_scanning_state_after_test_deletion([deleted_test])
+            report_service.delete_test_reports([test_id])
+            return jsonify({
+                "success": True,
+                "deleted_test_id": test_id
+            })
+        except ValueError as error:
+            return api_error(str(error), 409)
+        except Exception as error:
+            logger.exception("Test deletion failed")
+            return api_error(str(error), 500)
+
     try:
         test = database.get_test(test_id)
         if test is None:

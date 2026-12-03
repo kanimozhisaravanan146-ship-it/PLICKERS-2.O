@@ -5,6 +5,7 @@
     if (!classList) return;
 
     const byId = id => document.getElementById(id);
+    const classTests = byId("classTests");
     const cardSize = byId("cardSize");
     const customCardSizeWrap = byId("customCardSizeWrap");
     const customCardSize = byId("customCardSize");
@@ -106,17 +107,21 @@
             const details = await Promise.all(tests.map(item =>
                 api(`/api/tests/${Number(item.id)}`)
             ));
+            const classroom = classes.find(item => Number(item.id) === Number(classId));
             target.innerHTML = details.map(({ test }) => {
                 const action = test.status === "completed"
                     ? `<a class="text-link" href="/results?test_id=${Number(test.id)}">View report →</a>`
                     : `<a class="text-link" href="/tests?class_id=${Number(test.class_id)}">${test.status === "in_progress" ? "Open session →" : "Manage test →"}</a>`;
+                const deleteAction = classroom && classroom.is_archived
+                    ? `<button class="btn-small btn-small-danger delete-test" data-test-id="${Number(test.id)}" data-test-name="${escapeHtml(test.test_name)}" type="button">Delete Test</button>`
+                    : "";
                 const questions = test.questions.map(question =>
                     `<li>Q${Number(question.position)} · ${escapeHtml(question.question_text)}</li>`
                 ).join("");
                 return `<article class="class-test-item">
                     <div class="class-test-heading">
                         <div><strong>${escapeHtml(test.test_name)}</strong><span class="status-badge status-${escapeHtml(test.status)}">${escapeHtml(test.status.replace("_", " "))}</span></div>
-                        ${action}
+                        <div>${action}${deleteAction}</div>
                     </div>
                     <ol>${questions}</ol>
                 </article>`;
@@ -139,7 +144,8 @@
                     <button class="btn-small select-class" data-id="${Number(item.id)}" type="button">${Number(item.id) === selectedClassId ? "Selected" : "Manage"}</button>
                     <button class="icon-button edit-class" data-id="${Number(item.id)}" type="button">Edit</button>
                     <button class="icon-button archive-class" data-id="${Number(item.id)}" data-archived="${Number(item.is_archived)}" type="button">${item.is_archived ? "Restore" : "Archive"}</button>
-                    <button class="icon-button delete-class" data-id="${Number(item.id)}" type="button">Delete</button>
+                    ${item.is_archived && Number(item.test_count) > 0 ? `<button class="icon-button delete-tests" data-id="${Number(item.id)}" type="button">Delete Tests</button>` : ""}
+                    <button class="icon-button delete-class" data-id="${Number(item.id)}" type="button"${item.is_archived && Number(item.test_count) > 0 ? " disabled title=\"Delete this class's tests first.\"" : ""}>${item.is_archived ? "Permanently Delete Class" : "Delete"}</button>
                 </div>
             </article>
         `).join("") : `<p class="empty-state">${showArchived ? "No classes found." : "No active classes yet. Create your first class to get started."}</p>`;
@@ -213,15 +219,68 @@
                     method: "POST",
                     body: JSON.stringify({ archived: !archived })
                 });
+                if (!archived) byId("showArchived").checked = true;
                 await refreshClasses();
-                if (id === selectedClassId && !archived) {
-                    byId("selectedClassMeta").textContent += " · Archived (read-only)";
-                }
+                if (id === selectedClassId) selectClass(id);
+            } else if (button.classList.contains("delete-tests")) {
+                if (!classroom || !classroom.is_archived) return;
+                const testCount = Number(classroom.test_count);
+                if (!window.confirm(
+                    `Delete all ${testCount} tests in this archived class? This permanently removes their student responses, scores, results, and generated reports. Questions used by other tests and student records will be preserved. This cannot be undone.`
+                )) return;
+                const result = await api(`/api/tests?class_id=${id}`, {
+                    method: "DELETE"
+                });
+                showMessage(
+                    "classMessage",
+                    `Deleted ${Number(result.deleted_count)} tests and their associated results.`
+                );
+                await refreshClasses();
+                if (id === selectedClassId) await loadClassTests(id);
             } else if (button.classList.contains("delete-class")) {
-                if (!window.confirm("Permanently delete this class? Existing student QR identifiers and records are retained; classes with tests must be archived instead.")) return;
+                if (!classroom) return;
+                if (!classroom.is_archived) {
+                    if (!window.confirm("Archive this class first? You can restore it later or permanently delete it from the archived list.")) return;
+                    await api(`/api/classes/${id}/archive`, {
+                        method: "POST",
+                        body: JSON.stringify({ archived: true })
+                    });
+                    byId("showArchived").checked = true;
+                    await refreshClasses();
+                    if (id === selectedClassId) selectClass(id);
+                    return;
+                }
+                if (Number(classroom.test_count) > 0) {
+                    showMessage("classMessage", "Classes with tests and reports cannot be permanently deleted.", "error");
+                    return;
+                }
+                if (!window.confirm("Permanently delete this archived class? This cannot be undone. The class-specific QR files will be removed; student records will be retained and detached from the class.")) return;
                 await api(`/api/classes/${id}`, { method: "DELETE" });
                 if (id === selectedClassId) clearSelectedClass();
                 await refreshClasses();
+            }
+        } catch (error) {
+            showMessage("classMessage", error.message, "error");
+        }
+    });
+
+    classTests.addEventListener("click", async event => {
+        const button = event.target.closest(".delete-test[data-test-id]");
+        if (!button) return;
+        const testId = Number(button.dataset.testId);
+        const testName = button.dataset.testName;
+        if (!window.confirm(
+            `Delete "${testName}"? This permanently removes the test, all student responses, scores, results, and generated reports. Questions used by other tests and student records will be preserved. This cannot be undone.`
+        )) return;
+        try {
+            await api(`/api/tests/${testId}`, { method: "DELETE" });
+            showMessage(
+                "classMessage",
+                `Deleted "${testName}" and its associated results.`
+            );
+            await refreshClasses();
+            if (selectedClassId !== null) {
+                await loadClassTests(selectedClassId);
             }
         } catch (error) {
             showMessage("classMessage", error.message, "error");

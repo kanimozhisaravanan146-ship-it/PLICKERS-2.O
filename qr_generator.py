@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import tempfile
 import zlib
 from pathlib import Path
@@ -346,26 +347,39 @@ class QRGenerator:
             int(student_id) for student_id in student_ids
         } - shared_ids
 
-        class_pdf_pattern = f"class_{class_id}_student_qr_cards*.pdf"
-        paths = list(CARD_DIR.glob(class_pdf_pattern))
+        paths = set()
+        for directory in (OUTPUT_DIR, CARD_DIR, QR_DIR):
+            for pattern in (
+                f"class_{class_id}_*",
+                f".class_{class_id}_*"
+            ):
+                paths.update(directory.glob(pattern))
+
+        for directory in (CARD_DIR, QR_DIR):
+            paths.add(directory / f"class_{class_id}")
+        paths.add(OUTPUT_DIR / f"class_{class_id}")
+
         for student_id in exclusive_ids:
-            paths.extend((
-                CARD_DIR / f"student_{student_id:04d}.png",
-                QR_DIR / f"student_{student_id:04d}.png"
-            ))
+            stem = f"student_{student_id:04d}"
+            for directory in (CARD_DIR, QR_DIR):
+                paths.add(directory / f"{stem}.png")
+                paths.update(directory.glob(f"{stem}_*.png"))
+                paths.update(directory.glob(f"{stem}.png.*"))
+                paths.update(directory.glob(f"{stem}_*.png.*"))
 
         return {
             "student_ids": exclusive_ids,
-            "paths": paths
+            "paths": sorted(paths, key=str)
         }
 
     @staticmethod
     def cleanup_class_generated_files(class_id, cleanup_plan):
         for path in cleanup_plan["paths"]:
-            if not path.is_file():
-                continue
             try:
-                path.unlink()
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
             except FileNotFoundError:
                 pass
 
@@ -451,95 +465,33 @@ class QRGenerator:
     @staticmethod
     def _write_individual_card_pdf(cards, target_path, size_cm):
 
-        from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.units import cm
         from reportlab.pdfgen import canvas
         from reportlab.lib.utils import ImageReader
-        page_width_pt, page_height_pt = landscape(A4)
+        page_side_pt = size_cm / 2.54 * 72
 
-        pdf = canvas.Canvas(
-            str(target_path),
-            pagesize=landscape(A4)
-        )
+        with open(target_path, "wb") as pdf_file:
+            pdf = canvas.Canvas(
+                pdf_file,
+                pagesize=(page_side_pt, page_side_pt),
+                pdfVersion=(1, 4)
+            )
 
-        qr_physical_cm = (QR_SIZE / CARD_WIDTH) * size_cm
-        qr_width_pt = qr_physical_cm * cm
-
-        for page_start in range(0, len(cards), 2):
-
-            for position in range(2):
-
-                card_index = page_start + position
-
-                if card_index >= len(cards):
-                    break
-
-                card = cards[card_index]
-
+            for card in cards:
                 with Image.open(card["card_path"]) as image:
-                    image = image.convert("RGB")
+                    card_image = image.convert("RGB")
+                    try:
+                        pdf.drawImage(
+                            ImageReader(card_image),
+                            0,
+                            0,
+                            width=page_side_pt,
+                            height=page_side_pt
+                        )
+                    finally:
+                        card_image.close()
+                pdf.showPage()
 
-                    scale = image.width / CARD_WIDTH
-                    qr_size_px = round(QR_SIZE * scale)
-                    qr_top_px = round(QR_TOP * scale)
-
-                    marker_size_px = round(
-                        ORIENTATION_MARKER_SIZE * scale
-                    )
-                    marker_gap_px = round(
-                        ORIENTATION_MARKER_GAP * scale
-                    )
-
-                    qr_x = (image.width - qr_size_px) // 2
-
-                    marker_y = (
-                        qr_top_px - marker_size_px - marker_gap_px
-                    )
-
-                    card_image = image.crop((
-                        qr_x,
-                        marker_y,
-                        qr_x + qr_size_px,
-                        qr_top_px + qr_size_px
-                    ))
-
-                crop_height_pt = (
-                    card_image.height / qr_size_px
-                ) * qr_width_pt
-
-                column_center = (
-                    position + 0.5
-                ) * (page_width_pt / 2)
-
-                x_position = column_center - qr_width_pt / 2
-
-                total_height = crop_height_pt + 1.0 * cm
-
-                bottom_position = (
-                    page_height_pt - total_height
-                ) / 2
-
-                pdf.setFont("Helvetica-Bold", 16)
-
-                pdf.drawCentredString(
-                    column_center,
-                    bottom_position + 0.2 * cm,
-                    card["student_qr_id"]
-                )
-
-                pdf.drawImage(
-                    ImageReader(card_image),
-                    x_position,
-                    bottom_position + 0.8 * cm,
-                    width=qr_width_pt,
-                    height=crop_height_pt
-                )
-
-                card_image.close()
-
-            pdf.showPage()
-
-        pdf.save()
+            pdf.save()
 # --------------------------------------------------
 # MAIN PROGRAM
 # --------------------------------------------------

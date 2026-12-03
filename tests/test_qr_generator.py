@@ -49,10 +49,12 @@ class QRGeneratorTests(unittest.TestCase):
 
         response = self.client.get("/cards.pdf")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.mimetype, "application/pdf")
-        self.assertTrue(response.data.startswith(b"%PDF"))
-        response.close()
+        try:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, "application/pdf")
+            self.assertTrue(response.data.startswith(b"%PDF-1.4"))
+        finally:
+            response.close()
 
         qr_path = qr_generator.QR_DIR / f"student_{student_id:04d}.png"
         card_path = qr_generator.CARD_DIR / f"student_{student_id:04d}.png"
@@ -113,13 +115,17 @@ class QRGeneratorTests(unittest.TestCase):
         pdf_path = qr_generator.QRGenerator().generate_pdf(
             database.get_students()
         )
-        pdf_data = pdf_path.read_bytes()
+        with pdf_path.open("rb") as pdf_file:
+            pdf_data = pdf_file.read()
         page_count = len(re.findall(rb"/Type\s*/Page\b", pdf_data))
-        media_box = re.search(rb"/MediaBox\s*\[([^]]+)\]", pdf_data)
+        media_box = re.search(
+            rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]",
+            pdf_data
+        )
 
         self.assertEqual(page_count, 5)
         self.assertIsNotNone(media_box)
-        dimensions = [float(value) for value in media_box.group(1).split()[2:]]
+        dimensions = [float(value) for value in media_box.groups()]
         expected_side = 15 / 2.54 * 72
         self.assertAlmostEqual(dimensions[0], expected_side, places=3)
         self.assertAlmostEqual(dimensions[1], expected_side, places=3)
@@ -144,7 +150,8 @@ class QRGeneratorTests(unittest.TestCase):
                 pdf_path=Path(self.temporary_directory.name) / f"{size_cm}.pdf",
                 size_cm=size_cm
             )
-            data = pdf_path.read_bytes()
+            with pdf_path.open("rb") as pdf_file:
+                data = pdf_file.read()
             xref_offset = int(re.search(rb"startxref\n(\d+)", data).group(1))
             xref_lines = data[xref_offset:].splitlines()
             object_count = int(xref_lines[1].split()[1])
@@ -156,15 +163,18 @@ class QRGeneratorTests(unittest.TestCase):
                         f"{object_id} 0 obj\n".encode("ascii")
                     )
                 )
-            page_width, page_height = [
-                float(value)
-                for value in re.search(
-                    rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]",
-                    data
-                ).groups()
-            ]
+            media_box = re.search(
+                rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]",
+                data
+            )
+            self.assertIsNotNone(media_box)
+            page_width, page_height = map(float, media_box.groups())
             self.assertAlmostEqual(page_width, size_cm / 2.54 * 72, places=2)
             self.assertAlmostEqual(page_height, page_width, places=2)
+            self.assertEqual(
+                len(re.findall(rb"/Type\s*/Page\b", data)),
+                1
+            )
             qr_image = cv2.imread(
                 str(qr_generator.QR_DIR / f"student_{student_id:04d}.png")
             )
@@ -196,13 +206,24 @@ class QRGeneratorTests(unittest.TestCase):
             query_string={"size_cm": 15, "student_id": first_id}
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.data.startswith(b"%PDF-1.4"))
-        self.assertIn(
-            f"/MediaBox [0 0 {15 / 2.54 * 72:.4f}".encode("ascii"),
-            response.data
-        )
-        response.close()
+        try:
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.data.startswith(b"%PDF-1.4"))
+            media_box = re.search(
+                rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]",
+                response.data
+            )
+            self.assertIsNotNone(media_box)
+            page_width, page_height = map(float, media_box.groups())
+            expected_side = 15 / 2.54 * 72
+            self.assertAlmostEqual(page_width, expected_side, places=3)
+            self.assertAlmostEqual(page_height, expected_side, places=3)
+            self.assertEqual(
+                len(re.findall(rb"/Type\s*/Page\b", response.data)),
+                1
+            )
+        finally:
+            response.close()
 
         outside = self.client.get(
             f"/classes/{class_id}/cards.pdf",
