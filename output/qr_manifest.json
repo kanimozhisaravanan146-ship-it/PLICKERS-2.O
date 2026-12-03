@@ -68,5 +68,29 @@
         "student_name": "ATCHAYA V",
         "student_code": "STU005",
         "system": "PLICKERS_2.0"
+    },
+    "sec": {
+        "student_id": 1,
+        "student_name": "sandhiya",
+        "student_code": "sec",
+        "system": "PLICKERS_2.0"
+    },
+    "sec24cs070": {
+        "student_id": 2,
+        "student_name": "sandhiya",
+        "student_code": "sec24cs070",
+        "system": "PLICKERS_2.0"
+    },
+    "1": {
+        "student_id": 3,
+        "student_name": "ravi",
+        "student_code": "1",
+        "system": "PLICKERS_2.0"
+    },
+    "2": {
+        "student_id": 4,
+        "student_name": "kavi",
+        "student_code": "2",
+        "system": "PLICKERS_2.0"
     }
 }

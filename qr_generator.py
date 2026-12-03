@@ -34,7 +34,7 @@ PDF_PATH = OUTPUT_DIR / "student_qr_cards.pdf"
 SYSTEM_NAME = "PLICKERS_2.0"
 
 ORIENTATION_MARKER_SIZE = 72
-ORIENTATION_MARKER_GAP = 10
+ORIENTATION_MARKER_GAP = 5
 QR_TOP = 320
 PDF_DPI = 300
 
@@ -189,7 +189,7 @@ class QRGenerator:
         qr_x = (card_width - qr_size) // 2
         card.paste(qr_image, (qr_x, qr_top))
 
-        label = f"{qr_identifier} | {student_name}".strip(" |")
+        label = qr_identifier
         while True:
             label_box = draw.textbbox((0, 0), label, font=label_font)
             if label_box[2] - label_box[0] <= card_width - round(40 * scale):
@@ -328,86 +328,99 @@ class QRGenerator:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         self._write_individual_card_pdf(cards, target_path, size_cm)
         return target_path
-
+    
     @staticmethod
     def _write_individual_card_pdf(cards, target_path, size_cm):
-        page_width_pt = size_cm / 2.54 * 72
-        page_height_pt = page_width_pt
-        object_count = 2 + len(cards) * 3
-        page_object_ids = [
-            5 + index * 3 for index in range(len(cards))
-        ]
-        offsets = [0] * (object_count + 1)
 
-        def write_object(file, object_id, contents):
-            offsets[object_id] = file.tell()
-            file.write(f"{object_id} 0 obj\n".encode("ascii"))
-            file.write(contents)
-            file.write(b"\nendobj\n")
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.units import cm
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.utils import ImageReader
+        page_width_pt, page_height_pt = landscape(A4)
 
-        with open(target_path, "wb") as pdf:
-            pdf.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
-            write_object(
-                pdf,
-                1,
-                b"<< /Type /Catalog /Pages 2 0 R >>"
-            )
-            kids = " ".join(
-                f"{object_id} 0 R" for object_id in page_object_ids
-            )
-            write_object(
-                pdf,
-                2,
-                f"<< /Type /Pages /Kids [{kids}] /Count {len(cards)} >>".encode("ascii")
-            )
+        pdf = canvas.Canvas(
+            str(target_path),
+            pagesize=landscape(A4)
+        )
 
-            for index, card in enumerate(cards):
-                image_id = 3 + index * 3
-                content_id = image_id + 1
-                page_id = image_id + 2
+        qr_physical_cm = (QR_SIZE / CARD_WIDTH) * size_cm
+        qr_width_pt = qr_physical_cm * cm
+
+        for page_start in range(0, len(cards), 2):
+
+            for position in range(2):
+
+                card_index = page_start + position
+
+                if card_index >= len(cards):
+                    break
+
+                card = cards[card_index]
+
                 with Image.open(card["card_path"]) as image:
-                    rgb = image.convert("RGB")
-                    compressed = zlib.compress(rgb.tobytes(), level=6)
-                    image_object = (
-                        f"<< /Type /XObject /Subtype /Image "
-                        f"/Width {rgb.width} /Height {rgb.height} "
-                        f"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
-                        f"/Filter /FlateDecode /Length {len(compressed)} >>\n"
-                        "stream\n"
-                    ).encode("ascii") + compressed + b"\nendstream"
-                    write_object(pdf, image_id, image_object)
+                    image = image.convert("RGB")
 
-                content = (
-                    f"q {page_width_pt:.4f} 0 0 {page_height_pt:.4f} 0 0 cm "
-                    "/Im0 Do Q"
-                ).encode("ascii")
-                content_object = (
-                    f"<< /Length {len(content)} >>\nstream\n".encode("ascii")
-                    + content
-                    + b"\nendstream"
+                    scale = image.width / CARD_WIDTH
+                    qr_size_px = round(QR_SIZE * scale)
+                    qr_top_px = round(QR_TOP * scale)
+
+                    marker_size_px = round(
+                        ORIENTATION_MARKER_SIZE * scale
+                    )
+                    marker_gap_px = round(
+                        ORIENTATION_MARKER_GAP * scale
+                    )
+
+                    qr_x = (image.width - qr_size_px) // 2
+
+                    marker_y = (
+                        qr_top_px - marker_size_px - marker_gap_px
+                    )
+
+                    card_image = image.crop((
+                        qr_x,
+                        marker_y,
+                        qr_x + qr_size_px,
+                        qr_top_px + qr_size_px
+                    ))
+
+                crop_height_pt = (
+                    card_image.height / qr_size_px
+                ) * qr_width_pt
+
+                column_center = (
+                    position + 0.5
+                ) * (page_width_pt / 2)
+
+                x_position = column_center - qr_width_pt / 2
+
+                total_height = crop_height_pt + 1.0 * cm
+
+                bottom_position = (
+                    page_height_pt - total_height
+                ) / 2
+
+                pdf.setFont("Helvetica-Bold", 16)
+
+                pdf.drawCentredString(
+                    column_center,
+                    bottom_position + 0.2 * cm,
+                    card["student_qr_id"]
                 )
-                write_object(pdf, content_id, content_object)
-                page_object = (
-                    f"<< /Type /Page /Parent 2 0 R "
-                    f"/MediaBox [0 0 {page_width_pt:.4f} {page_height_pt:.4f}] "
-                    f"/Resources << /XObject << /Im0 {image_id} 0 R >> >> "
-                    f"/Contents {content_id} 0 R >>"
-                ).encode("ascii")
-                write_object(pdf, page_id, page_object)
 
-            xref_offset = pdf.tell()
-            pdf.write(f"xref\n0 {object_count + 1}\n".encode("ascii"))
-            pdf.write(b"0000000000 65535 f \n")
-            for offset in offsets[1:]:
-                pdf.write(f"{offset:010d} 00000 n \n".encode("ascii"))
-            pdf.write(
-                (
-                    f"trailer\n<< /Size {object_count + 1} /Root 1 0 R >>\n"
-                    f"startxref\n{xref_offset}\n%%EOF\n"
-                ).encode("ascii")
-            )
+                pdf.drawImage(
+                    ImageReader(card_image),
+                    x_position,
+                    bottom_position + 0.8 * cm,
+                    width=qr_width_pt,
+                    height=crop_height_pt
+                )
 
+                card_image.close()
 
+            pdf.showPage()
+
+        pdf.save()
 # --------------------------------------------------
 # MAIN PROGRAM
 # --------------------------------------------------
