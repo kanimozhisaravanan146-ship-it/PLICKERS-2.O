@@ -63,11 +63,11 @@ QR_SIZE = 720
 
 CARD_QR_TOP = 120
 
-CARD_DEFAULT_SIZE_CM = 15
+CARD_DEFAULT_SIZE_CM = 14.5
 
-CARD_MIN_SIZE_CM = 8
+CARD_MIN_SIZE_CM = 14.5
 
-MARKER_SIZE = 180
+MARKER_SIZE = 40
 
 
 # ==========================================
