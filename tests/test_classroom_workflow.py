@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -138,6 +139,145 @@ class ClassroomWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(restored.status_code, 200)
         self.assertEqual(self.client.delete(f"/api/classes/{class_id}").status_code, 200)
+
+    def test_class_delete_cleans_only_its_generated_files(self):
+        first_class_id = self.create_class()
+        second_class_response = self.client.post("/api/classes", json={
+            "class_name": "Class 9",
+            "section": "B",
+            "academic_year": "2026-27"
+        })
+        self.assertEqual(second_class_response.status_code, 201)
+        second_class_id = second_class_response.json["class"]["id"]
+        first_student = self.add_student(first_class_id, "STU001", "Ada")
+        second_student = self.add_student(second_class_id, "STU002", "Grace")
+
+        for class_id in (first_class_id, second_class_id):
+            response = self.client.get(f"/classes/{class_id}/cards.pdf")
+            self.assertEqual(response.status_code, 200)
+            response.close()
+        custom_size_response = self.client.get(
+            f"/classes/{first_class_id}/cards.pdf?size_cm=12"
+        )
+        self.assertEqual(custom_size_response.status_code, 200)
+        custom_size_response.close()
+
+        first_pdf = (
+            self.output / "cards" /
+            f"class_{first_class_id}_student_qr_cards.pdf"
+        )
+        first_custom_pdf = (
+            self.output / "cards" /
+            f"class_{first_class_id}_student_qr_cards_12cm.pdf"
+        )
+        second_pdf = (
+            self.output / "cards" /
+            f"class_{second_class_id}_student_qr_cards.pdf"
+        )
+        first_card = (
+            self.output / "cards" /
+            f"student_{first_student['id']:04d}.png"
+        )
+        second_card = (
+            self.output / "cards" /
+            f"student_{second_student['id']:04d}.png"
+        )
+        first_qr = (
+            self.output / "qr_codes" /
+            f"student_{first_student['id']:04d}.png"
+        )
+        second_qr = (
+            self.output / "qr_codes" /
+            f"student_{second_student['id']:04d}.png"
+        )
+        for path in (
+            first_pdf, first_custom_pdf, second_pdf,
+            first_card, second_card, first_qr, second_qr
+        ):
+            self.assertTrue(path.is_file())
+
+        manifest_path = self.output / "qr_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest[first_student["student_token"]]["class_id"] = first_class_id
+        manifest[second_student["student_token"]]["class_id"] = second_class_id
+        manifest["shared-student-reference"] = {
+            "student_id": first_student["id"],
+            "class_id": second_class_id
+        }
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        report_path = self.output / "reports" / "keep.pdf"
+        report_path.parent.mkdir(parents=True)
+        report_path.write_bytes(b"unrelated report")
+
+        deleted = self.client.delete(f"/api/classes/{first_class_id}")
+
+        self.assertEqual(deleted.status_code, 200)
+        for path in (first_pdf, first_custom_pdf, first_card, first_qr):
+            self.assertFalse(path.exists())
+        for path in (second_pdf, second_card, second_qr, report_path):
+            self.assertTrue(path.is_file())
+        remaining_manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
+        self.assertNotIn(first_student["student_token"], remaining_manifest)
+        self.assertIn(second_student["student_token"], remaining_manifest)
+        self.assertIn("shared-student-reference", remaining_manifest)
+
+        retained_student = database.get_student_by_id(first_student["id"])
+        self.assertIsNotNone(retained_student)
+        self.assertIsNone(retained_student["class_id"])
+        payload, _, _ = cv2.QRCodeDetector().detectAndDecode(
+            cv2.imread(str(second_qr))
+        )
+        self.assertEqual(payload, f"S{second_student['id']:03d}")
+        second_class_cards = self.client.get(
+            f"/classes/{second_class_id}/cards.pdf"
+        )
+        self.assertEqual(second_class_cards.status_code, 200)
+        second_class_cards.close()
+
+    def test_class_cleanup_preserves_shared_student_files(self):
+        qr_generator.QRGenerator()
+        exclusive_student_id = 50
+        shared_student_id = 51
+        class_pdf = (
+            self.output / "cards" /
+            "class_4_student_qr_cards_12cm.pdf"
+        )
+        class_pdf.write_bytes(b"class PDF")
+
+        for student_id in (exclusive_student_id, shared_student_id):
+            (self.output / "cards" / f"student_{student_id:04d}.png").write_bytes(
+                b"card"
+            )
+            (self.output / "qr_codes" / f"student_{student_id:04d}.png").write_bytes(
+                b"QR"
+            )
+
+        cleanup_plan = qr_generator.QRGenerator.get_class_cleanup_plan(
+            4,
+            [exclusive_student_id, shared_student_id],
+            [shared_student_id]
+        )
+        qr_generator.QRGenerator.cleanup_class_generated_files(
+            4,
+            cleanup_plan
+        )
+
+        self.assertFalse(class_pdf.exists())
+        self.assertFalse(
+            (self.output / "cards" / "student_0050.png").exists()
+        )
+        self.assertFalse(
+            (self.output / "qr_codes" / "student_0050.png").exists()
+        )
+        self.assertTrue(
+            (self.output / "cards" / "student_0051.png").is_file()
+        )
+        self.assertTrue(
+            (self.output / "qr_codes" / "student_0051.png").is_file()
+        )
 
     def test_teacher_controlled_test_scoring_and_repeat_question(self):
         class_id = self.create_class()

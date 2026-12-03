@@ -1,6 +1,9 @@
 
 import json
+import logging
 import math
+import os
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -48,6 +51,8 @@ from config import (
 )
 
 QR_TOP = CARD_QR_TOP
+
+logger = logging.getLogger(__name__)
 
 
 def format_student_qr_id(student_id):
@@ -328,6 +333,120 @@ class QRGenerator:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         self._write_individual_card_pdf(cards, target_path, size_cm)
         return target_path
+
+    @staticmethod
+    def get_class_cleanup_plan(
+        class_id,
+        student_ids,
+        shared_student_ids=()
+    ):
+        class_id = int(class_id)
+        shared_ids = {int(student_id) for student_id in shared_student_ids}
+        exclusive_ids = {
+            int(student_id) for student_id in student_ids
+        } - shared_ids
+
+        class_pdf_pattern = f"class_{class_id}_student_qr_cards*.pdf"
+        paths = list(CARD_DIR.glob(class_pdf_pattern))
+        for student_id in exclusive_ids:
+            paths.extend((
+                CARD_DIR / f"student_{student_id:04d}.png",
+                QR_DIR / f"student_{student_id:04d}.png"
+            ))
+
+        return {
+            "student_ids": exclusive_ids,
+            "paths": paths
+        }
+
+    @staticmethod
+    def cleanup_class_generated_files(class_id, cleanup_plan):
+        for path in cleanup_plan["paths"]:
+            if not path.is_file():
+                continue
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+
+        QRGenerator._remove_class_manifest_entries(
+            class_id,
+            cleanup_plan["student_ids"]
+        )
+
+    @staticmethod
+    def _remove_class_manifest_entries(class_id, student_ids):
+        try:
+            with open(MANIFEST_PATH, "r", encoding="utf-8") as file:
+                manifest = json.load(file)
+        except FileNotFoundError:
+            return
+        except json.JSONDecodeError:
+            logger.warning(
+                "QR manifest is invalid; leaving it unchanged: %s",
+                MANIFEST_PATH
+            )
+            return
+
+        if not isinstance(manifest, dict):
+            logger.warning(
+                "QR manifest is not an object; leaving it unchanged: %s",
+                MANIFEST_PATH
+            )
+            return
+
+        student_ids = set(student_ids)
+        retained = {}
+        changed = False
+        for token, entry in manifest.items():
+            if not isinstance(entry, dict):
+                retained[token] = entry
+                continue
+            try:
+                entry_student_id = int(entry.get("student_id"))
+            except (TypeError, ValueError):
+                entry_student_id = None
+            entry_class_id = entry.get("class_id")
+            belongs_to_class = (
+                entry_class_id is not None
+                and str(entry_class_id) == str(class_id)
+            )
+            belongs_to_exclusive_student = (
+                entry_student_id in student_ids
+                and (
+                    entry_class_id is None
+                    or str(entry_class_id) == str(class_id)
+                )
+            )
+            if belongs_to_class or belongs_to_exclusive_student:
+                changed = True
+                continue
+            retained[token] = entry
+
+        if not changed:
+            return
+
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(MANIFEST_PATH.parent),
+                prefix=f"{MANIFEST_PATH.name}.",
+                suffix=".tmp",
+                delete=False
+            ) as file:
+                temporary_path = Path(file.name)
+                json.dump(retained, file, indent=4)
+                file.write("\n")
+            os.replace(temporary_path, MANIFEST_PATH)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink()
+                except FileNotFoundError:
+                    pass
     
     @staticmethod
     def _write_individual_card_pdf(cards, target_path, size_cm):

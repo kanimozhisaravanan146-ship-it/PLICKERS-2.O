@@ -248,8 +248,28 @@ def classes_api():
 def class_detail_api(class_id):
     if request.method == "DELETE":
         try:
+            students = database.get_students()
+            class_student_ids = [
+                student["id"]
+                for student in students
+                if student["class_id"] == class_id
+            ]
+            shared_student_ids = {
+                student["id"]
+                for student in students
+                if student["class_id"] not in (None, class_id)
+            }
+            cleanup_plan = QRGenerator.get_class_cleanup_plan(
+                class_id,
+                class_student_ids,
+                shared_student_ids
+            )
             if not database.delete_class(class_id):
                 return api_error("Class not found.", 404)
+            QRGenerator.cleanup_class_generated_files(
+                class_id,
+                cleanup_plan
+            )
             return jsonify({"success": True})
         except ValueError as error:
             return api_error(str(error), 409)
